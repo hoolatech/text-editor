@@ -106,6 +106,7 @@ plain `swift test` cannot find the Testing framework, and the script points it t
 The tests cover saving, loading and deleting notes against real files in a temporary
 folder, the behaviour of the notes list, and the split editor (shared text, separate
 scrolling, undo, text size, moving between panes), laid out in a window that is never shown.
+Two more check that the icon's image files match the list in their folder.
 
 To also write pictures of the editor, the window and the app icon for a visual check:
 
@@ -115,10 +116,15 @@ PANENOTES_SNAPSHOT_DIR=build/snapshots Scripts/test.sh
 
 ## The app icon
 
-The drawings are in `Design/AppIcon/`: one detailed version, and simpler ones for 64, 32
-and 16 pixels. The PNG files in `PaneNotes/Assets.xcassets/AppIcon.appiconset` were
-rendered from them. `Scripts/build-app.sh` packs those PNG files into the app's icon, and
-the Xcode project uses them directly.
+The drawings are in `Design/AppIcon/`: a detailed one for 128 pixels and up, and simpler
+ones for 64 and 32 pixels. The PNG files in `PaneNotes/Assets.xcassets/AppIcon.appiconset`
+were rendered from them. `Scripts/build-app.sh` packs those PNG files into the app's icon,
+and the Xcode project uses them directly.
+
+The set has no 16 or 32 pixel image at 1x, and that is on purpose. With either one in the
+set, macOS 26 shows the icon small on a grey square at that size. Without them, macOS
+draws those sizes from a larger image. The 64 pixel drawing keeps its panes and text bars
+on a 4 pixel grid, so it stays sharp when it is reduced to 32 or 16 pixels.
 
 ## Signing and the App Sandbox
 

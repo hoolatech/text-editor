@@ -82,7 +82,18 @@ NOTE
 codesign --verify --deep --strict "$STAGE/$FOLDER/PaneNotes.app"
 lipo "$STAGE/$FOLDER/PaneNotes.app/Contents/MacOS/PaneNotes" -verify_arch arm64 x86_64
 
-ditto -c -k --sequesterRsrc --keepParent "$STAGE/$FOLDER" "$ZIP"
+# --norsrc keeps Finder's extra "._" files out of the zip. Nothing in the app needs them.
+ditto -c -k --norsrc --keepParent "$STAGE/$FOLDER" "$ZIP"
 rm -rf "$STAGE"
+
+# Unpack the zip the way the person receiving it will, and check the app is still intact.
+CHECK="$(mktemp -d)"
+ditto -x -k "$ZIP" "$CHECK"
+if ! codesign --verify --deep --strict "$CHECK/$FOLDER/PaneNotes.app"; then
+    rm -rf "$CHECK"
+    echo "The app in $ZIP fails its signature check after unzipping." >&2
+    exit 1
+fi
+rm -rf "$CHECK"
 
 echo "Made $ZIP"

@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- PaneNotes app icon. The outer shape follows Apple's macOS icon grid:
-       an 824 x 824 rounded square, centred on a 1024 x 1024 canvas. -->
+  <!-- PaneNotes app icon, the drawing for 32 pixels (shown at 16 points on a Retina screen).
+       Everything sits on whole pixels at that size: the shape is 28 pixels wide with a
+       2 pixel margin, and there is no drop shadow. -->
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#FFDD55"/>
@@ -10,14 +11,8 @@
       <stop offset="0" stop-color="#FFFFFF"/>
       <stop offset="1" stop-color="#FFF9EC"/>
     </linearGradient>
-    <filter id="iconShadow" x="-10%" y="-10%" width="120%" height="125%">
-      <feDropShadow dx="0" dy="10" stdDeviation="5" flood-color="#000000" flood-opacity="0.3"/>
-    </filter>
-    <filter id="paneShadow" x="-20%" y="-10%" width="140%" height="125%">
-      <feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#8A4B00" flood-opacity="0.28"/>
-    </filter>
   </defs>
-  <path d="M 383.41 100.00 L 640.59 100.00 C 722.19 100.00 763.00 100.00 806.92 113.89 C 854.88 131.34 892.66 169.12 910.11 217.08 C 924.00 261.00 924.00 301.81 924.00 383.41 L 924.00 640.59 C 924.00 722.19 924.00 763.00 910.11 806.92 C 892.66 854.88 854.88 892.66 806.92 910.11 C 763.00 924.00 722.19 924.00 640.59 924.00 L 383.41 924.00 C 301.81 924.00 261.00 924.00 217.08 910.11 C 169.12 892.66 131.34 854.88 113.89 806.92 C 100.00 763.00 100.00 722.19 100.00 640.59 L 100.00 383.41 C 100.00 301.81 100.00 261.00 113.89 217.08 C 131.34 169.12 169.12 131.34 217.08 113.89 C 261.00 100.00 301.81 100.00 383.41 100.00 Z" fill="url(#background)" filter="url(#iconShadow)"/>
+  <path d="M 372.18 64.00 L 651.82 64.00 C 740.56 64.00 784.93 64.00 832.69 79.10 C 884.84 98.08 925.92 139.16 944.90 191.31 C 960.00 239.07 960.00 283.44 960.00 372.18 L 960.00 651.82 C 960.00 740.56 960.00 784.93 944.90 832.69 C 925.92 884.84 884.84 925.92 832.69 944.90 C 784.93 960.00 740.56 960.00 651.82 960.00 L 372.18 960.00 C 283.44 960.00 239.07 960.00 191.31 944.90 C 139.16 925.92 98.08 884.84 79.10 832.69 C 64.00 784.93 64.00 740.56 64.00 651.82 L 64.00 372.18 C 64.00 283.44 64.00 239.07 79.10 191.31 C 98.08 139.16 139.16 98.08 191.31 79.10 C 239.07 64.00 283.44 64.00 372.18 64.00 Z" fill="url(#background)"/>
   <g>
     <rect x="192" y="256" width="256" height="512" rx="56" fill="url(#paper)"/>
     <rect x="576" y="256" width="256" height="512" rx="56" fill="url(#paper)"/>
