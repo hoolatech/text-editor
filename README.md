@@ -121,10 +121,12 @@ ones for 64 and 32 pixels. The PNG files in `PaneNotes/Assets.xcassets/AppIcon.a
 were rendered from them. `Scripts/build-app.sh` packs those PNG files into the app's icon,
 and the Xcode project uses them directly.
 
-The set has no 16 or 32 pixel image at 1x, and that is on purpose. With either one in the
-set, macOS 26 shows the icon small on a grey square at that size. Without them, macOS
-draws those sizes from a larger image. The 64 pixel drawing keeps its panes and text bars
-on a 4 pixel grid, so it stays sharp when it is reduced to 32 or 16 pixels.
+The set has no 16 or 32 pixel image at 1x, and that is on purpose. With those two in the
+set, macOS 26 shows the icon small on a grey square at those sizes. Without them, macOS 26
+makes those two sizes itself from the larger images. They come out a little soft, and only
+screens that are not Retina show them. A Retina screen shows the 32 and 64 pixel drawings
+at those sizes, and both are sharp. (Checked on macOS 26.5.1. Redrawing the 64 pixel
+image does not change the two sizes macOS makes itself.)
 
 ## Signing and the App Sandbox
 

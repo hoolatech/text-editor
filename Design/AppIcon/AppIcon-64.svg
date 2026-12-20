@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- PaneNotes app icon, the drawing for 64 pixels. The outer shape follows Apple's macOS
-       icon grid: an 824 x 824 rounded square, centred on a 1024 x 1024 canvas.
-       The panes and text bars sit on whole multiples of 64 units, which is 4 pixels at this
-       size, so they stay sharp when macOS reduces this picture to 32 or 16 pixels. -->
+  <!-- PaneNotes app icon, the drawing for 64 pixels (shown at 32 points on a Retina
+       screen). The outer shape follows Apple's macOS icon grid: an 824 x 824 rounded
+       square, centred on a 1024 x 1024 canvas. The panes and text bars sit on whole
+       multiples of 64 units, which is 4 pixels at this size, so their edges are sharp. -->
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#FFDD55"/>

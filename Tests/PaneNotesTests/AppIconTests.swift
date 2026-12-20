@@ -61,8 +61,8 @@ struct AppIconTests {
         }
     }
 
-    /// With a 16 or 32 pixel image at 1x in the icon, macOS 26 shows the icon small on a grey
-    /// square at that size. Without one it reduces a larger image and shows it normally.
+    /// With 16 and 32 pixel images at 1x in the icon, macOS 26 shows the icon small on a grey
+    /// square at those sizes. Without them it reduces a larger image and shows it normally.
     @Test("The set has no 16 or 32 pixel image at 1x, which macOS 26 would put on a grey square")
     func noSmallImagesAt1x() throws {
         let slots = try Self.listing().images

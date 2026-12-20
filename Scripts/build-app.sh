@@ -62,8 +62,8 @@ else
 fi
 
 # The icon: the PNG files from the asset catalog, packed into the one file macOS reads.
-# The set has no 16 or 32 pixel image at 1x on purpose. With either one, macOS 26 shows
-# the icon small on a grey square at that size. Without them it reduces a larger image.
+# The set has no 16 or 32 pixel image at 1x on purpose. With those two, macOS 26 shows
+# the icon small on a grey square at those sizes. Without them it reduces a larger image.
 ICON_WORK="$(mktemp -d)"
 mkdir "$ICON_WORK/AppIcon.iconset"
 cp "$ICON_PNGS"/icon_*.png "$ICON_WORK/AppIcon.iconset/"
