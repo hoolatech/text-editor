@@ -63,9 +63,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Sign for running on this Mac (an "ad-hoc" signature), with the same sandbox
-# entitlement and hardened runtime that the Xcode project uses.
-codesign --force --sign - --options runtime \
-    --entitlements "PaneNotes/PaneNotes.entitlements" "$APP"
+# Sign for running on this Mac (an "ad-hoc" signature) with the hardened runtime,
+# as the Xcode project does. The App Sandbox is off: with an ad-hoc signature macOS
+# would treat every new build as a different app and ask before letting it back
+# into its own sandbox container.
+codesign --force --sign - --options runtime "$APP"
 
 echo "Built $APP"

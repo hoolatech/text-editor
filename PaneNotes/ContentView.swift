@@ -3,8 +3,19 @@ import SwiftUI
 struct ContentView: View {
     @Environment(NoteStore.self) private var store
 
+    private var isShowingStorageProblem: Binding<Bool> {
+        Binding(
+            get: { store.storageProblem != nil },
+            set: { isShowing in
+                if !isShowing {
+                    store.storageProblem = nil
+                }
+            }
+        )
+    }
+
     var body: some View {
-        @Bindable var store = store
+        @Bindable var bindableStore = store
 
         NavigationSplitView {
             NoteListView()
@@ -21,7 +32,7 @@ struct ContentView: View {
                 )
             }
         }
-        .searchable(text: $store.searchText, placement: .sidebar, prompt: "Search")
+        .searchable(text: $bindableStore.searchText, placement: .sidebar, prompt: "Search")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -39,6 +50,15 @@ struct ContentView: View {
                 }
                 .help("Create a note (⌘N)")
             }
+        }
+        .alert(
+            store.storageProblem?.title ?? "",
+            isPresented: isShowingStorageProblem,
+            presenting: store.storageProblem
+        ) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { problem in
+            Text(problem.details)
         }
     }
 }
