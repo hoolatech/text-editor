@@ -199,6 +199,7 @@ final class NoteStore {
         • The first line of a note becomes its title.
         • Notes save on their own as you type.
         • Use the search field in the sidebar to find a note.
+        • Use the pane buttons in the toolbar to split a note in two and see two parts of it at once.
         • Select a note and press Delete, or use the trash button, to remove it. Deleted notes go to the Trash.
         """
 }

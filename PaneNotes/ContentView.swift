@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(NoteStore.self) private var store
+    @AppStorage(EditorSplit.storageKey) private var split = EditorSplit.single
 
     private var isShowingStorageProblem: Binding<Bool> {
         Binding(
@@ -34,6 +35,22 @@ struct ContentView: View {
         }
         .searchable(text: $bindableStore.searchText, placement: .sidebar, prompt: "Search")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Picker("Panes", selection: $split) {
+                    Image(systemName: "rectangle")
+                        .accessibilityLabel("One Pane")
+                        .tag(EditorSplit.single)
+                    Image(systemName: "rectangle.split.2x1")
+                        .accessibilityLabel("Split Side by Side")
+                        .tag(EditorSplit.sideBySide)
+                    Image(systemName: "rectangle.split.1x2")
+                        .accessibilityLabel("Split Top and Bottom")
+                        .tag(EditorSplit.stacked)
+                }
+                .pickerStyle(.segmented)
+                .help("Show the note in one pane, or split it in two")
+            }
+
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     store.deleteSelectedNote()

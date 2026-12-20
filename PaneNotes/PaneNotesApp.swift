@@ -3,6 +3,17 @@ import SwiftUI
 @main
 struct PaneNotesApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @AppStorage(EditorSplit.storageKey) private var split = EditorSplit.single
+
+    /// A menu checkmark for one way of splitting. Choosing the ticked one goes back to one pane.
+    private func isSplit(_ mode: EditorSplit) -> Binding<Bool> {
+        Binding(
+            get: { split == mode },
+            set: { isOn in
+                split = isOn ? mode : .single
+            }
+        )
+    }
 
     var body: some Scene {
         Window("PaneNotes", id: "main") {
@@ -23,6 +34,14 @@ struct PaneNotesApp: App {
                 Button("Show Notes Folder in Finder") {
                     appDelegate.showNotesFolder()
                 }
+            }
+
+            CommandGroup(before: .sidebar) {
+                Toggle("Split Side by Side", isOn: isSplit(.sideBySide))
+                    .keyboardShortcut("\\", modifiers: .command)
+                Toggle("Split Top and Bottom", isOn: isSplit(.stacked))
+                    .keyboardShortcut("\\", modifiers: [.command, .option])
+                Divider()
             }
         }
     }
