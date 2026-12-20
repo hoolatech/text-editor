@@ -1,0 +1,180 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import PaneNotes
+
+/// Where a pane is scrolled to after it is opened, resized or restyled.
+///
+/// When a text view changes size, AppKit scrolls its insertion point into view. With the
+/// insertion point on the first line, that used to leave a long note scrolled down by the
+/// text view's top inset: when a note was opened in two panes, and whenever the text rewrapped.
+@MainActor
+@Suite("Where a pane is scrolled to")
+struct EditorScrollPositionTests {
+    static let shortLines = (1...150).map { "Line \($0)" }.joined(separator: "\n")
+    static let paragraphs = (1...40).map { number in
+        "Paragraph \(number): "
+            + String(repeating: "a long sentence that wraps across the pane several times, ", count: 6)
+    }.joined(separator: "\n\n")
+
+    /// How far down each pane is scrolled. Zero is the very top.
+    static func offsets(_ editor: PaneEditorView) -> [CGFloat] {
+        editor.panes.map { $0.scrollView.contentView.bounds.origin.y }
+    }
+
+    static func findEditor(in view: NSView) -> PaneEditorView? {
+        if let editor = view as? PaneEditorView {
+            return editor
+        }
+        for subview in view.subviews {
+            if let editor = findEditor(in: subview) {
+                return editor
+            }
+        }
+        return nil
+    }
+
+    /// Shows a `PaneEditor` in an off-screen window by way of SwiftUI, as the app does, so the
+    /// editor is created with no size and gets its size afterwards.
+    static func showThroughSwiftUI(
+        text: String,
+        split: EditorSplit
+    ) async throws -> (editor: PaneEditorView, window: NSWindow) {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 0, width: 642, height: 523)
+        let window = NSWindow(
+            contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+
+        let host = NSHostingView(rootView: PaneEditor(
+            text: text,
+            split: split,
+            fontSize: CGFloat(EditorTextSize.standard),
+            focusesOnAppear: false,
+            focusRequests: 0,
+            paneSwitchRequests: 0,
+            onTextChange: { _ in }
+        ))
+        host.frame = frame
+        window.contentView = host
+
+        // Give SwiftUI a few turns of the run loop to put the editor in place and size it.
+        for _ in 0..<5 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        host.layoutSubtreeIfNeeded()
+
+        let editor = try #require(findEditor(in: host), "the hosting view holds no PaneEditorView")
+        return (editor, window)
+    }
+
+    @Test(
+        "A long note opens at the very top of every pane",
+        arguments: [EditorSplit.single, .sideBySide, .stacked], [false, true]
+    )
+    func opensAtTheTop(split: EditorSplit, wrapped: Bool) async throws {
+        let text = wrapped ? Self.paragraphs : Self.shortLines
+        let (editor, window) = try await Self.showThroughSwiftUI(text: text, split: split)
+        defer { window.close() }
+
+        #expect(editor.panes.count == (split == .single ? 1 : 2))
+        #expect(editor.bounds.width > 600)
+        let offsets = Self.offsets(editor)
+        #expect(offsets.allSatisfy { $0 == 0 }, "scrolled to \(offsets)")
+
+        // Still at the top once all the text is laid out, as it is when the window is on screen.
+        PaneEditorViewTests.finishTextLayout(in: editor)
+        editor.layoutSubtreeIfNeeded()
+        for pane in editor.panes {
+            // The note is long enough to scroll, so this is not at the top for lack of text.
+            #expect(pane.textView.frame.height > pane.scrollView.contentSize.height + 100)
+        }
+        let settled = Self.offsets(editor)
+        #expect(settled.allSatisfy { $0 == 0 }, "after layout, scrolled to \(settled)")
+    }
+
+    @Test(
+        "A long note at the top stays at the top when its text rewraps",
+        arguments: [EditorSplit.single, .sideBySide, .stacked]
+    )
+    func rewrappingKeepsTheTop(split: EditorSplit) {
+        let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.paragraphs, split: split)
+        defer { window.close() }
+
+        PaneEditorViewTests.finishTextLayout(in: editor)
+        let start = Self.offsets(editor)
+        #expect(start.allSatisfy { $0 == 0 }, "starts scrolled to \(start)")
+
+        for width in [CGFloat(520), 1100, 800] {
+            window.setContentSize(NSSize(width: width, height: 500))
+            editor.layoutSubtreeIfNeeded()
+            let offsets = Self.offsets(editor)
+            #expect(offsets.allSatisfy { $0 == 0 }, "at width \(width), scrolled to \(offsets)")
+        }
+    }
+
+    @Test(
+        "A long note at the top stays at the top when the text size changes",
+        arguments: [EditorSplit.single, .sideBySide, .stacked]
+    )
+    func textSizeKeepsTheTop(split: EditorSplit) {
+        let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.paragraphs, split: split)
+        defer { window.close() }
+
+        PaneEditorViewTests.finishTextLayout(in: editor)
+        for size in [CGFloat(20), 11, 14, 28, 14] {
+            editor.setFontSize(size)
+            editor.layoutSubtreeIfNeeded()
+            let offsets = Self.offsets(editor)
+            #expect(offsets.allSatisfy { $0 == 0 }, "at text size \(size), scrolled to \(offsets)")
+        }
+    }
+
+    @Test("A pane the person scrolled down stays down the note when the window is resized")
+    func resizingKeepsAScrolledPane() {
+        let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.paragraphs, split: .sideBySide)
+        defer { window.close() }
+
+        PaneEditorViewTests.finishTextLayout(in: editor)
+        // The insertion point is still at the start of the note, far out of view.
+        editor.panes[1].textView.scroll(NSPoint(x: 0, y: 2500))
+        #expect(Self.offsets(editor)[1] == 2500)
+
+        for width in [CGFloat(520), 1100, 800] {
+            window.setContentSize(NSSize(width: width, height: 500))
+            editor.layoutSubtreeIfNeeded()
+            let offsets = Self.offsets(editor)
+            #expect(offsets[0] == 0, "at width \(width), the first pane is scrolled to \(offsets[0])")
+            #expect(offsets[1] > 1200, "at width \(width), the second pane is scrolled to \(offsets[1])")
+        }
+    }
+
+    @Test("Typing past the bottom of a pane still scrolls to follow the insertion point")
+    func typingStillScrolls() {
+        let text = (1...10).map { "Line \($0)" }.joined(separator: "\n")
+        let (editor, window) = PaneEditorViewTests.makeEditor(text: text, split: .single)
+        defer { window.close() }
+
+        PaneEditorViewTests.finishTextLayout(in: editor)
+        let pane = editor.panes[0]
+        #expect(Self.offsets(editor) == [0])
+
+        // Type at the end until the note is several times as tall as the pane.
+        pane.textView.setSelectedRange(NSRange(location: editor.textStorage.length, length: 0))
+        for number in 11...120 {
+            pane.textView.insertText("\nLine \(number)", replacementRange: pane.textView.selectedRange())
+            editor.layoutSubtreeIfNeeded()
+        }
+        PaneEditorViewTests.finishTextLayout(in: editor)
+        editor.layoutSubtreeIfNeeded()
+
+        // The pane has scrolled down, and the end of the text, where the typing is, is in view.
+        let offset = Self.offsets(editor)[0]
+        let visibleBottom = offset + pane.scrollView.contentSize.height
+        #expect(offset > 500, "scrolled to \(offset)")
+        #expect(visibleBottom >= pane.textView.frame.height - 40, "the end of the note is out of view")
+    }
+}

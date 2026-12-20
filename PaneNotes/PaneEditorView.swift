@@ -90,7 +90,7 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         editorUndoManager.removeAllActions()
         for pane in panes {
             pane.textView.setSelectedRange(NSRange(location: 0, length: 0))
-            pane.textView.scroll(NSPoint.zero)
+            pane.scrollView.scrollToTop()
         }
     }
 
@@ -100,6 +100,7 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         guard newSize > 0, newSize != fontSize else { return }
         // Remember the place each pane is showing, to come back to it afterwards.
         let places = panes.map { firstVisibleCharacter(in: $0) }
+        let wereAtTop = panes.map { $0.scrollView.isAtTop }
         fontSize = newSize
 
         let attributes = textAttributes
@@ -107,10 +108,14 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         if wholeText.length > 0, let font = attributes[.font] {
             textStorage.addAttribute(.font, value: font, range: wholeText)
         }
-        for (pane, place) in zip(panes, places) {
+        for (index, pane) in panes.enumerated() {
             pane.textView.typingAttributes = attributes
             pane.scrollView.fitTextView(afterRestyling: true)
-            scroll(pane, toShowCharacterAt: place)
+            if wereAtTop[index] {
+                pane.scrollView.scrollToTop()
+            } else {
+                scroll(pane, toShowCharacterAt: places[index])
+            }
         }
     }
 
@@ -357,9 +362,35 @@ final class PaneSplitView: NSSplitView {
 /// A scroll view that keeps its text view the right height: as tall as the visible area
 /// for a short note, and as tall as the text for a long one.
 final class PaneScrollView: NSScrollView {
+    /// Where the pane is scrolled to when it shows the very start of the text.
+    private var topOffset: CGFloat {
+        -contentView.contentInsets.top
+    }
+
+    /// True when the pane shows the very start of the text.
+    var isAtTop: Bool {
+        contentView.bounds.origin.y <= topOffset
+    }
+
+    /// Shows the very start of the text.
+    func scrollToTop() {
+        let top = topOffset
+        guard contentView.bounds.origin.y != top else { return }
+        contentView.scroll(to: NSPoint(x: contentView.bounds.origin.x, y: top))
+        reflectScrolledClipView(contentView)
+    }
+
     override func tile() {
+        // When a pane changes size, the text view scrolls its insertion point into view.
+        // While the pane is still tiny, or while the text rewraps, an insertion point on the
+        // first line counts as out of view, and the pane ends up scrolled down by the text
+        // view's top inset. So a pane that was at the very top stays there.
+        let wasAtTop = isAtTop
         super.tile()
         fitTextView()
+        if wasAtTop {
+            scrollToTop()
+        }
     }
 
     /// Makes the text view the right height for the visible area and the text.

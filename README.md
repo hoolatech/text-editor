@@ -105,8 +105,9 @@ plain `swift test` cannot find the Testing framework, and the script points it t
 
 The tests cover saving, loading and deleting notes against real files in a temporary
 folder, the behaviour of the notes list, and the split editor (shared text, separate
-scrolling, undo, text size, moving between panes), laid out in a window that is never shown.
-Two more check that the icon's image files match the list in their folder.
+scrolling, undo, text size, moving between panes, and where a pane is scrolled to after it
+is opened or resized), laid out in a window that is never shown. Two more check that the
+icon's image files match the list in their folder.
 
 To also write pictures of the editor, the window and the app icon for a visual check:
 
