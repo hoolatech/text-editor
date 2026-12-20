@@ -13,13 +13,21 @@ Notes are kept in memory for now, so they do not survive quitting the app yet.
 
 ## Build and run
 
-Requires Xcode 16 or later and macOS 14 or later.
+Requires macOS 14 or later.
 
-1. Open `PaneNotes.xcodeproj` in Xcode.
-2. Press ⌘R.
+### Without Xcode
 
-Or from Terminal:
+Apple's Command Line Tools are enough (`xcode-select --install` if you don't have them).
 
 ```sh
-xcodebuild -project PaneNotes.xcodeproj -scheme PaneNotes -configuration Debug build
+Scripts/build-app.sh
+open build/PaneNotes.app
 ```
+
+The script runs `swift build`, wraps the result into `build/PaneNotes.app` and signs it
+for running on this Mac.
+
+### With Xcode
+
+Open `PaneNotes.xcodeproj` in Xcode 16 or later and press ⌘R. Both routes build the same
+sources in `PaneNotes/`. The Xcode project has not been built on a Mac with Xcode yet.
