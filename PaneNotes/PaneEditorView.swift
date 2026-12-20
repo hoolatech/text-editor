@@ -68,7 +68,8 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
     /// The text background behind everything, so the divider is drawn over the right colour.
     override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
-        dirtyRect.fill()
+        // The dirty rectangle can reach outside the view, so stay within its bounds.
+        dirtyRect.intersection(bounds).fill()
     }
 
     // MARK: Text
@@ -287,6 +288,13 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
 final class PaneSplitView: NSSplitView {
     override var dividerColor: NSColor {
         .tertiaryLabelColor
+    }
+
+    /// NSSplitView's own drawing leaves a thin divider blank, whatever dividerColor says,
+    /// so fill it here.
+    override func drawDivider(in rect: NSRect) {
+        dividerColor.setFill()
+        rect.fill()
     }
 }
 
