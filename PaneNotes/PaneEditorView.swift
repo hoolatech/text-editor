@@ -20,7 +20,7 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
     private(set) var panes: [EditorPane] = []
     private(set) var split: EditorSplit = .single
 
-    private let splitView = NSSplitView()
+    private let splitView = PaneSplitView()
     private let editorUndoManager = UndoManager()
 
     /// The first pane's share of the space. A fresh split is half and half; after that the
@@ -61,6 +61,16 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         fatalError("PaneEditorView is created in code")
     }
 
+    override var isOpaque: Bool {
+        true
+    }
+
+    /// The text background behind everything, so the divider is drawn over the right colour.
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.textBackgroundColor.setFill()
+        dirtyRect.fill()
+    }
+
     // MARK: Text
 
     /// Replaces the whole text from outside the editor, for example when it first shows a note.
@@ -90,6 +100,11 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
             return
         }
 
+        // Start every new arrangement half and half. Forgetting the last placement first
+        // also keeps the resizes below from being taken for the person dragging the divider.
+        dividerRatio = 0.5
+        appliedSplitLength = -1
+
         // A vertical divider puts the panes side by side.
         splitView.isVertical = (newSplit == .sideBySide)
         if panes.count == 1 {
@@ -97,10 +112,6 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
             addPane()
         }
         splitView.adjustSubviews()
-
-        // Start every new arrangement half and half.
-        dividerRatio = 0.5
-        appliedSplitLength = -1
         needsLayout = true
     }
 
@@ -112,7 +123,7 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
     private func addPane() -> EditorPane {
         // The scroll view and text view start at a matching, nominal size. The split view
         // gives the scroll view its real size, and the text view's width follows it.
-        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let scrollView = PaneScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
@@ -230,7 +241,9 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         guard !isPositioningDivider, panes.count == 2,
               notification.userInfo?["NSSplitViewDividerIndex"] != nil else { return }
         let length = splitLength
-        guard length > 0 else { return }
+        // The split view also reports the resizes it makes on its own, when the editor changes
+        // size. Only a resize at the size the divider was last placed for is the person's drag.
+        guard length > 0, length == appliedSplitLength else { return }
         let firstFrame = panes[0].scrollView.frame
         let firstLength = splitView.isVertical ? firstFrame.width : firstFrame.height
         dividerRatio = min(max(firstLength / length, 0), 1)
@@ -267,5 +280,47 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
     /// One undo history for the whole editor, so undo works the same from either pane.
     func undoManager(for view: NSTextView) -> UndoManager? {
         editorUndoManager
+    }
+}
+
+/// A split view whose thin divider is easy to see between two panes of text.
+final class PaneSplitView: NSSplitView {
+    override var dividerColor: NSColor {
+        .tertiaryLabelColor
+    }
+}
+
+/// A scroll view that keeps its text view the right height: as tall as the visible area
+/// for a short note, and as tall as the text for a long one.
+final class PaneScrollView: NSScrollView {
+    override func tile() {
+        super.tile()
+        guard let textView = documentView as? NSTextView else { return }
+        let height = contentSize.height
+
+        // Never shorter than the visible area, so a click below a short note lands in the text view.
+        if textView.minSize.height != height {
+            textView.minSize = NSSize(width: textView.minSize.width, height: height)
+        }
+
+        // A lower minimum does not shrink the text view by itself, so after a pane gets shorter
+        // a short note would scroll. Shrink it here. (sizeToFit() does not shrink it either,
+        // and calling it for a long note makes the pane jump.)
+        guard textView.frame.height > height,
+              let layoutManager = textView.layoutManager,
+              let container = textView.textContainer else { return }
+        let insets = 2 * textView.textContainerInset.height
+
+        // A long note's text view is already as tall as the text laid out so far. Leave it
+        // alone, which also avoids forcing the layout of a long text on every pass.
+        let laidOutHeight = layoutManager.usedRect(for: container).height + insets
+        guard textView.frame.height > laidOutHeight + 2 else { return }
+
+        layoutManager.ensureLayout(for: container)
+        let textHeight = (layoutManager.usedRect(for: container).height + insets).rounded(.up)
+        let fittingHeight = max(height, textHeight)
+        if fittingHeight < textView.frame.height {
+            textView.setFrameSize(NSSize(width: textView.frame.width, height: fittingHeight))
+        }
     }
 }

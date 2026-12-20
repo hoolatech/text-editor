@@ -44,6 +44,35 @@ struct SnapshotTests {
         return lines.joined(separator: "\n")
     }()
 
+    static func sampleStore() -> NoteStore {
+        let now = Date()
+        return NoteStore(notes: [
+            Note(text: sampleText, modified: now),
+            Note(text: "Shopping list\nMilk\nEggs\nBread", modified: now.addingTimeInterval(-3_600)),
+            Note(text: "Ideas\nA plain-text notes app with split panes", modified: now.addingTimeInterval(-3 * 86_400)),
+            Note(text: "", modified: now.addingTimeInterval(-10 * 86_400)),
+        ])
+    }
+
+    @Test("The notes list on its own")
+    func notesList() async throws {
+        _ = NSApplication.shared
+        let store = Self.sampleStore()
+        let hosting = NSHostingView(rootView: NoteListView().environment(store))
+        let frame = NSRect(x: 0, y: 0, width: 260, height: 420)
+        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = hosting
+        defer { window.close() }
+
+        for _ in 0..<5 {
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try Snapshots.write(hosting, named: "notes-list")
+    }
+
     @Test("The editor split side by side and top and bottom, in light and dark")
     func editorPanes() throws {
         let appearances: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
@@ -73,12 +102,7 @@ struct SnapshotTests {
     @Test("The whole window: sidebar, toolbar and editor")
     func wholeWindow() async throws {
         _ = NSApplication.shared
-        let now = Date()
-        let store = NoteStore(notes: [
-            Note(text: Self.sampleText, modified: now),
-            Note(text: "Shopping list\nMilk\nEggs\nBread", modified: now.addingTimeInterval(-3_600)),
-            Note(text: "Ideas\nA plain-text notes app with split panes", modified: now.addingTimeInterval(-3 * 86_400)),
-        ])
+        let store = Self.sampleStore()
 
         let hosting = NSHostingController(rootView: ContentView().environment(store))
         hosting.sceneBridgingOptions = .all
