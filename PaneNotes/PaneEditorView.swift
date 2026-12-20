@@ -2,7 +2,7 @@ import AppKit
 
 /// One pane of the editor: a text view inside its own scroll view.
 struct EditorPane {
-    let scrollView: NSScrollView
+    let scrollView: PaneScrollView
     let textView: NSTextView
 }
 
@@ -20,7 +20,7 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
     private(set) var panes: [EditorPane] = []
     private(set) var split: EditorSplit = .single
 
-    private let splitView = PaneSplitView()
+    let splitView = PaneSplitView()
     private let editorUndoManager = UndoManager()
 
     /// The first pane's share of the space. A fresh split is half and half; after that the
@@ -32,10 +32,15 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
     private var newPaneStartLocation: Int?
     private var wantsFocusInWindow = false
 
-    static let font = NSFont.systemFont(ofSize: 14)
+    /// Neither pane can be dragged narrower, or shorter, than this.
+    static let minimumPaneLength: CGFloat = 80
 
-    static var textAttributes: [NSAttributedString.Key: Any] {
-        [.font: font, .foregroundColor: NSColor.textColor]
+    /// The size of the text, in points.
+    private(set) var fontSize = CGFloat(EditorTextSize.standard)
+
+    /// How all the text looks: one font, in the standard text colour.
+    private var textAttributes: [NSAttributedString.Key: Any] {
+        [.font: NSFont.systemFont(ofSize: fontSize), .foregroundColor: NSColor.textColor]
     }
 
     override init(frame frameRect: NSRect) {
@@ -81,11 +86,31 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         // Never pull the text out from under an input method that is in the middle of a word.
         guard !panes.contains(where: { $0.textView.hasMarkedText() }) else { return }
 
-        textStorage.setAttributedString(NSAttributedString(string: text, attributes: Self.textAttributes))
+        textStorage.setAttributedString(NSAttributedString(string: text, attributes: textAttributes))
         editorUndoManager.removeAllActions()
         for pane in panes {
             pane.textView.setSelectedRange(NSRange(location: 0, length: 0))
             pane.textView.scroll(NSPoint.zero)
+        }
+    }
+
+    /// Changes the size of all the text. This is a matter of display, not an edit: the note
+    /// is not reported as changed, and there is nothing to undo.
+    func setFontSize(_ newSize: CGFloat) {
+        guard newSize > 0, newSize != fontSize else { return }
+        // Remember the place each pane is showing, to come back to it afterwards.
+        let places = panes.map { firstVisibleCharacter(in: $0) }
+        fontSize = newSize
+
+        let attributes = textAttributes
+        let wholeText = NSRange(location: 0, length: textStorage.length)
+        if wholeText.length > 0, let font = attributes[.font] {
+            textStorage.addAttribute(.font, value: font, range: wholeText)
+        }
+        for (pane, place) in zip(panes, places) {
+            pane.textView.typingAttributes = attributes
+            pane.scrollView.fitTextView(afterRestyling: true)
+            scroll(pane, toShowCharacterAt: place)
         }
     }
 
@@ -151,7 +176,7 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isContinuousSpellCheckingEnabled = true
-        textView.typingAttributes = Self.textAttributes
+        textView.typingAttributes = textAttributes
         textView.backgroundColor = .textBackgroundColor
         textView.textContainerInset = NSSize(width: 8, height: 10)
         textView.minSize = NSSize(width: 0, height: contentSize.height)
@@ -211,11 +236,19 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         }
     }
 
-    private func firstVisibleCharacter(in pane: EditorPane) -> Int {
+    /// The first character of the text that a pane has in view. A line that only just
+    /// peeks in at the top does not count.
+    func firstVisibleCharacter(in pane: EditorPane) -> Int {
         guard let layoutManager = pane.textView.layoutManager,
               let container = pane.textView.textContainer else { return 0 }
+        // Before the editor has a size, nothing is in view.
+        var visibleRect = pane.textView.visibleRect
+        guard !visibleRect.isEmpty else { return 0 }
+
         let origin = pane.textView.textContainerOrigin
-        let visibleRect = pane.textView.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y)
+        let sliver = min(4, visibleRect.height / 2)
+        visibleRect = visibleRect.offsetBy(dx: -origin.x, dy: sliver - origin.y)
+        visibleRect.size.height -= sliver
         let glyphRange = layoutManager.glyphRange(forBoundingRect: visibleRect, in: container)
         return layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil).location
     }
@@ -232,7 +265,8 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         let characterRange = NSRange(location: start, length: start < length ? 1 : 0)
         let glyphRange = layoutManager.glyphRange(forCharacterRange: characterRange, actualCharacterRange: nil)
         let lineRect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: container)
-        pane.textView.scroll(NSPoint(x: 0, y: max(0, lineRect.minY)))
+        let lineTop = lineRect.minY + pane.textView.textContainerOrigin.y
+        pane.textView.scroll(NSPoint(x: 0, y: max(0, lineTop)))
     }
 
     // MARK: NSSplitViewDelegate
@@ -250,6 +284,19 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         dividerRatio = min(max(firstLength / length, 0), 1)
     }
 
+    /// Keeps the divider far enough from both edges that neither pane disappears.
+    func splitView(
+        _ splitView: NSSplitView,
+        constrainSplitPosition proposedPosition: CGFloat,
+        ofSubviewAt dividerIndex: Int
+    ) -> CGFloat {
+        let length = splitLength
+        // In an editor too small for two panes of the minimum size, they share what there is.
+        let limit = min(Self.minimumPaneLength, (length / 2).rounded(.down))
+        guard limit > 0 else { return proposedPosition }
+        return min(max(proposedPosition, limit), length - limit)
+    }
+
     // MARK: Focus
 
     /// Puts the insertion point in the first pane, as soon as the editor is in a window.
@@ -259,6 +306,15 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         } else {
             wantsFocusInWindow = true
         }
+    }
+
+    /// Moves the insertion point to the other pane. With one pane, or when the insertion
+    /// point is somewhere else in the window, it goes to the first pane.
+    func switchPane() {
+        guard let window else { return }
+        let current = panes.firstIndex { $0.textView === window.firstResponder }
+        let next = current.map { ($0 + 1) % panes.count } ?? 0
+        window.makeFirstResponder(panes[next].textView)
     }
 
     override func viewDidMoveToWindow() {
@@ -303,6 +359,13 @@ final class PaneSplitView: NSSplitView {
 final class PaneScrollView: NSScrollView {
     override func tile() {
         super.tile()
+        fitTextView()
+    }
+
+    /// Makes the text view the right height for the visible area and the text.
+    /// - Parameter afterRestyling: True when all the text has just changed size, so its
+    ///   height has to be worked out again from the start.
+    func fitTextView(afterRestyling: Bool = false) {
         guard let textView = documentView as? NSTextView else { return }
         let height = contentSize.height
 
@@ -311,23 +374,28 @@ final class PaneScrollView: NSScrollView {
             textView.minSize = NSSize(width: textView.minSize.width, height: height)
         }
 
-        // A lower minimum does not shrink the text view by itself, so after a pane gets shorter
-        // a short note would scroll. Shrink it here. (sizeToFit() does not shrink it either,
-        // and calling it for a long note makes the pane jump.)
-        guard textView.frame.height > height,
-              let layoutManager = textView.layoutManager,
+        guard let layoutManager = textView.layoutManager,
               let container = textView.textContainer else { return }
         let insets = 2 * textView.textContainerInset.height
 
-        // A long note's text view is already as tall as the text laid out so far. Leave it
-        // alone, which also avoids forcing the layout of a long text on every pass.
-        let laidOutHeight = layoutManager.usedRect(for: container).height + insets
-        guard textView.frame.height > laidOutHeight + 2 else { return }
+        if !afterRestyling {
+            // A lower minimum does not shrink the text view by itself, so after a pane gets
+            // shorter a short note would scroll. Shrink it here. (sizeToFit() does not shrink
+            // it either, and calling it for a long note makes the pane jump.)
+            guard textView.frame.height > height else { return }
+
+            // A long note's text view is already as tall as the text laid out so far. Leave it
+            // alone, which also avoids forcing the layout of a long text on every pass.
+            let laidOutHeight = layoutManager.usedRect(for: container).height + insets
+            guard textView.frame.height > laidOutHeight + 2 else { return }
+        }
 
         layoutManager.ensureLayout(for: container)
         let textHeight = (layoutManager.usedRect(for: container).height + insets).rounded(.up)
         let fittingHeight = max(height, textHeight)
-        if fittingHeight < textView.frame.height {
+        let isTooTall = textView.frame.height > fittingHeight
+        let isTooShort = afterRestyling && textView.frame.height < fittingHeight
+        if isTooTall || isTooShort {
             textView.setFrameSize(NSSize(width: textView.frame.width, height: fittingHeight))
         }
     }

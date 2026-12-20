@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- PaneNotes app icon. The outer shape follows Apple's macOS icon grid:
+       an 824 x 824 rounded square, centred on a 1024 x 1024 canvas. -->
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFDD55"/>
+      <stop offset="1" stop-color="#FFAE1A"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFF9EC"/>
+    </linearGradient>
+    <filter id="iconShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="5" flood-color="#000000" flood-opacity="0.3"/>
+    </filter>
+    <filter id="paneShadow" x="-20%" y="-10%" width="140%" height="125%">
+      <feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#8A4B00" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <path d="M 383.41 100.00 L 640.59 100.00 C 722.19 100.00 763.00 100.00 806.92 113.89 C 854.88 131.34 892.66 169.12 910.11 217.08 C 924.00 261.00 924.00 301.81 924.00 383.41 L 924.00 640.59 C 924.00 722.19 924.00 763.00 910.11 806.92 C 892.66 854.88 854.88 892.66 806.92 910.11 C 763.00 924.00 722.19 924.00 640.59 924.00 L 383.41 924.00 C 301.81 924.00 261.00 924.00 217.08 910.11 C 169.12 892.66 131.34 854.88 113.89 806.92 C 100.00 763.00 100.00 722.19 100.00 640.59 L 100.00 383.41 C 100.00 301.81 100.00 261.00 113.89 217.08 C 131.34 169.12 169.12 131.34 217.08 113.89 C 261.00 100.00 301.81 100.00 383.41 100.00 Z" fill="url(#background)" filter="url(#iconShadow)"/>
+  <g filter="url(#paneShadow)">
+    <rect x="192" y="232" width="288" height="560" rx="44" fill="url(#paper)"/>
+    <rect x="544" y="232" width="288" height="560" rx="44" fill="url(#paper)"/>
+  </g>
+  <g>
+    <rect x="240" y="296" width="144" height="56" rx="28" fill="#3A3A3C"/>
+    <rect x="240" y="424" width="192" height="48" rx="24" fill="#C7C7CC"/>
+    <rect x="240" y="536" width="192" height="48" rx="24" fill="#C7C7CC"/>
+    <rect x="240" y="648" width="192" height="48" rx="24" fill="#C7C7CC"/>
+    <rect x="592" y="296" width="192" height="48" rx="24" fill="#C7C7CC"/>
+    <rect x="592" y="424" width="192" height="48" rx="24" fill="#C7C7CC"/>
+    <rect x="592" y="536" width="192" height="48" rx="24" fill="#C7C7CC"/>
+    <rect x="592" y="648" width="192" height="48" rx="24" fill="#C7C7CC"/>
+  </g>
+</svg>

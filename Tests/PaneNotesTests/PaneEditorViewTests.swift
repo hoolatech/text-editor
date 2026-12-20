@@ -253,7 +253,216 @@ struct PaneEditorViewTests {
         editor.panes[0].textView.insertText("Typed", replacementRange: NSRange(location: 0, length: 0))
         let attributes = editor.textStorage.attributes(at: 0, effectiveRange: nil)
         let font = try #require(attributes[.font] as? NSFont)
-        #expect(font.pointSize == PaneEditorView.font.pointSize)
+        #expect(font.pointSize == CGFloat(EditorTextSize.standard))
         #expect(attributes[.foregroundColor] as? NSColor == NSColor.textColor)
+    }
+
+    // MARK: Text size
+
+    /// The point size of the font at one place in the text, or nil if no font is set there.
+    static func fontSize(in editor: PaneEditorView, at location: Int) -> CGFloat? {
+        let font = editor.textStorage.attribute(.font, at: location, effectiveRange: nil) as? NSFont
+        return font?.pointSize
+    }
+
+    @Test("Changing the text size restyles the whole note, and what is typed next")
+    func textSizeAppliesToEverything() {
+        let (editor, window) = Self.makeEditor(text: "Existing text", split: .sideBySide)
+        defer { window.close() }
+
+        var reported: [String] = []
+        editor.onTextChange = { reported.append($0) }
+        editor.setFontSize(22)
+
+        #expect(editor.fontSize == 22)
+        #expect(Self.fontSize(in: editor, at: 0) == 22)
+        #expect(Self.fontSize(in: editor, at: editor.textStorage.length - 1) == 22)
+        #expect(editor.textStorage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor.textColor)
+
+        // It is not an edit: nothing to save, and nothing to undo.
+        #expect(reported.isEmpty)
+        #expect(editor.textStorage.string == "Existing text")
+        #expect(editor.panes[0].textView.undoManager?.canUndo == false)
+
+        // Typing at the end, in either pane, carries on at the new size.
+        for pane in editor.panes {
+            let end = editor.textStorage.length
+            pane.textView.setSelectedRange(NSRange(location: end, length: 0))
+            pane.textView.insertText("!", replacementRange: pane.textView.selectedRange())
+            #expect(Self.fontSize(in: editor, at: end) == 22)
+        }
+        #expect(editor.textStorage.string == "Existing text!!")
+    }
+
+    @Test("A new text size also applies to a note with nothing in it yet")
+    func textSizeAppliesToAnEmptyNote() {
+        let (editor, window) = Self.makeEditor()
+        defer { window.close() }
+
+        editor.setFontSize(20)
+        editor.panes[0].textView.insertText("Typed", replacementRange: NSRange(location: 0, length: 0))
+        #expect(Self.fontSize(in: editor, at: 0) == 20)
+    }
+
+    @Test("The text size is kept when the editor shows different text, and in a new pane")
+    func textSizeIsKept() {
+        let (editor, window) = Self.makeEditor(text: "First")
+        defer { window.close() }
+
+        editor.setFontSize(18)
+        editor.setText("Second")
+        #expect(Self.fontSize(in: editor, at: 0) == 18)
+
+        editor.setSplit(.stacked)
+        editor.layoutSubtreeIfNeeded()
+        let end = editor.textStorage.length
+        editor.panes[1].textView.setSelectedRange(NSRange(location: end, length: 0))
+        editor.panes[1].textView.insertText("!", replacementRange: editor.panes[1].textView.selectedRange())
+        #expect(Self.fontSize(in: editor, at: end) == 18)
+    }
+
+    @Test("A long note scrolls exactly as far as its text goes, at any text size")
+    func textViewHeightFollowsTextSize() throws {
+        let (editor, window) = Self.makeEditor(text: Self.longText)
+        defer { window.close() }
+
+        Self.finishTextLayout(in: editor)
+        let pane = editor.panes[0]
+        let layoutManager = try #require(pane.textView.layoutManager)
+        let container = try #require(pane.textView.textContainer)
+        let insets = 2 * pane.textView.textContainerInset.height
+        func textHeight() -> CGFloat {
+            layoutManager.ensureLayout(for: container)
+            return layoutManager.usedRect(for: container).height + insets
+        }
+
+        let standardHeight = pane.textView.frame.height
+        #expect(abs(standardHeight - textHeight()) <= 2)
+
+        editor.setFontSize(10)
+        #expect(pane.textView.frame.height < standardHeight - 500)
+        #expect(abs(pane.textView.frame.height - textHeight()) <= 2)
+
+        editor.setFontSize(24)
+        #expect(pane.textView.frame.height > standardHeight + 500)
+        #expect(abs(pane.textView.frame.height - textHeight()) <= 2)
+    }
+
+    @Test("A short note still fills its pane after the text gets smaller")
+    func shortNoteFillsItsPaneAtAnyTextSize() {
+        let (editor, window) = Self.makeEditor(text: "Short", split: .stacked)
+        defer { window.close() }
+
+        for size in [CGFloat(10), 30, 14] {
+            editor.setFontSize(size)
+            editor.layoutSubtreeIfNeeded()
+            for pane in editor.panes {
+                #expect(abs(pane.textView.frame.height - pane.scrollView.contentSize.height) <= 1)
+            }
+        }
+    }
+
+    @Test("Each pane keeps its place in the note when the text size changes")
+    func textSizeKeepsThePlace() {
+        let (editor, window) = Self.makeEditor(text: Self.longText, split: .sideBySide)
+        defer { window.close() }
+
+        Self.finishTextLayout(in: editor)
+        editor.panes[1].textView.scroll(NSPoint(x: 0, y: 3000))
+        let place = editor.firstVisibleCharacter(in: editor.panes[1])
+        #expect(place > 1000)
+
+        // Each line of the long text is about nine characters, so this allows a line or two.
+        for size in [CGFloat(20), 11, 14, 15, 16, 18] {
+            editor.setFontSize(size)
+            editor.layoutSubtreeIfNeeded()
+            #expect(abs(editor.firstVisibleCharacter(in: editor.panes[1]) - place) <= 18)
+            #expect(editor.firstVisibleCharacter(in: editor.panes[0]) == 0)
+            #expect(editor.panes[0].scrollView.contentView.bounds.origin.y == 0)
+        }
+    }
+
+    @Test("An editor with no size yet can be set up, as happens before it is first shown")
+    func setUpBeforeItHasASize() {
+        _ = NSApplication.shared
+        let editor = PaneEditorView(frame: .zero)
+        editor.setFontSize(20)
+        editor.setText(Self.longText)
+        editor.setSplit(.sideBySide)
+        editor.setFontSize(12)
+        editor.setSplit(.stacked)
+        editor.layoutSubtreeIfNeeded()
+        #expect(editor.panes.count == 2)
+
+        editor.setSplit(.single)
+        #expect(editor.panes.count == 1)
+        #expect(editor.textStorage.string == Self.longText)
+    }
+
+    // MARK: Divider
+
+    @Test("Neither pane can be dragged away to nothing")
+    func panesKeepAMinimumSize() {
+        for split in [EditorSplit.sideBySide, .stacked] {
+            let (editor, window) = Self.makeEditor(text: "Some text", split: split)
+            defer { window.close() }
+            func length(of pane: EditorPane) -> CGFloat {
+                split == .sideBySide ? pane.scrollView.frame.width : pane.scrollView.frame.height
+            }
+
+            editor.splitView.setPosition(0, ofDividerAt: 0)
+            editor.layoutSubtreeIfNeeded()
+            #expect(abs(length(of: editor.panes[0]) - PaneEditorView.minimumPaneLength) <= 1)
+
+            editor.splitView.setPosition(10_000, ofDividerAt: 0)
+            editor.layoutSubtreeIfNeeded()
+            #expect(abs(length(of: editor.panes[1]) - PaneEditorView.minimumPaneLength) <= 1)
+        }
+    }
+
+    @Test("A divider that was moved keeps its place, in proportion, when the window is resized")
+    func movedDividerKeepsItsProportion() {
+        let (editor, window) = Self.makeEditor(text: "Some text", split: .sideBySide)
+        defer { window.close() }
+
+        // A quarter of the way across, as if dragged there.
+        editor.splitView.setPosition(200, ofDividerAt: 0)
+        editor.layoutSubtreeIfNeeded()
+        #expect(abs(editor.panes[0].scrollView.frame.width - 200) <= 1)
+
+        window.setContentSize(NSSize(width: 1200, height: 500))
+        editor.layoutSubtreeIfNeeded()
+        #expect(abs(editor.panes[0].scrollView.frame.width - 300) <= 3)
+    }
+
+    // MARK: Insertion point
+
+    @Test("Switching panes moves the insertion point to the other pane and back")
+    func switchingPanes() {
+        let (editor, window) = Self.makeEditor(text: "Some text", split: .sideBySide)
+        defer { window.close() }
+
+        editor.focus()
+        #expect(window.firstResponder === editor.panes[0].textView)
+        editor.switchPane()
+        #expect(window.firstResponder === editor.panes[1].textView)
+        editor.switchPane()
+        #expect(window.firstResponder === editor.panes[0].textView)
+
+        // From anywhere else in the window, it lands in the first pane.
+        window.makeFirstResponder(nil)
+        editor.switchPane()
+        #expect(window.firstResponder === editor.panes[0].textView)
+    }
+
+    @Test("Removing the split keeps the insertion point in the editor")
+    func removingTheSplitKeepsTheInsertionPoint() {
+        let (editor, window) = Self.makeEditor(text: "Some text", split: .stacked)
+        defer { window.close() }
+
+        window.makeFirstResponder(editor.panes[1].textView)
+        #expect(window.firstResponder === editor.panes[1].textView)
+        editor.setSplit(.single)
+        #expect(window.firstResponder === editor.panes[0].textView)
     }
 }

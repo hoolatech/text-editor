@@ -4,6 +4,7 @@ import SwiftUI
 struct PaneNotesApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage(EditorSplit.storageKey) private var split = EditorSplit.single
+    @AppStorage(EditorTextSize.storageKey) private var textSize = EditorTextSize.standard
 
     /// A menu checkmark for one way of splitting. Choosing the ticked one goes back to one pane.
     private func isSplit(_ mode: EditorSplit) -> Binding<Bool> {
@@ -36,11 +37,53 @@ struct PaneNotesApp: App {
                 }
             }
 
+            // Find, spelling and the other standard text commands, in the Edit menu.
+            TextEditingCommands()
+
+            CommandGroup(after: .textEditing) {
+                // Moving the insertion point into the search field needs macOS 15.
+                if #available(macOS 15.0, *) {
+                    Button("Search All Notes") {
+                        appDelegate.store.focusSearch()
+                    }
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
+                }
+            }
+
+            // Show and hide the sidebar, in the View menu.
+            SidebarCommands()
+
             CommandGroup(before: .sidebar) {
                 Toggle("Split Side by Side", isOn: isSplit(.sideBySide))
                     .keyboardShortcut("\\", modifiers: .command)
                 Toggle("Split Top and Bottom", isOn: isSplit(.stacked))
                     .keyboardShortcut("\\", modifiers: [.command, .option])
+                Button("Switch to Other Pane") {
+                    appDelegate.store.switchPane()
+                }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                .disabled(split == .single)
+
+                Divider()
+
+                Button("Make Text Bigger") {
+                    textSize = EditorTextSize.bigger(than: textSize)
+                }
+                .keyboardShortcut("+", modifiers: .command)
+                .disabled(textSize >= EditorTextSize.largest)
+
+                Button("Make Text Smaller") {
+                    textSize = EditorTextSize.smaller(than: textSize)
+                }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(textSize <= EditorTextSize.smallest)
+
+                Button("Default Text Size") {
+                    textSize = EditorTextSize.standard
+                }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(textSize == EditorTextSize.standard)
+
                 Divider()
             }
         }

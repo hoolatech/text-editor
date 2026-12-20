@@ -34,6 +34,7 @@ struct ContentView: View {
             }
         }
         .searchable(text: $bindableStore.searchText, placement: .sidebar, prompt: "Search")
+        .modifier(SearchFieldFocus(requests: store.searchFocusRequests))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Picker("Panes", selection: $split) {
@@ -76,6 +77,29 @@ struct ContentView: View {
             Button("OK", role: .cancel) {}
         } message: { problem in
             Text(problem.details)
+        }
+    }
+}
+
+/// Puts the insertion point in the search field each time `requests` changes.
+/// SwiftUI can only do this from macOS 15 on; on macOS 14 nothing happens.
+private struct SearchFieldFocus: ViewModifier {
+    let requests: Int
+    @FocusState private var isSearchFocused: Bool
+
+    init(requests: Int) {
+        self.requests = requests
+    }
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content
+                .searchFocused($isSearchFocused)
+                .onChange(of: requests) {
+                    isSearchFocused = true
+                }
+        } else {
+            content
         }
     }
 }

@@ -155,6 +155,41 @@ final class NoteStorageTests {
         #expect(makeStore().note(id: note.id) == nil)
     }
 
+    @Test("A saved note that is emptied and then left behind loses its file")
+    func emptiedNoteLeftBehindIsRemoved() {
+        let store = makeStore()
+        let welcomeID = store.selectedID
+        let note = store.createNote()
+        store.updateText("Written, then wiped", for: note.id)
+        store.flush()
+        #expect(savedText(of: note.id) == "Written, then wiped")
+
+        store.updateText("", for: note.id)
+        store.select(welcomeID)
+        #expect(store.note(id: note.id) == nil)
+        #expect(store.notes.count == 1)
+
+        store.flush()
+        #expect(!store.hasUnsavedChanges)
+        #expect(savedText(of: note.id) == nil)
+        #expect(makeStore().note(id: note.id) == nil)
+    }
+
+    @Test("A blank note that is left behind was never on disk")
+    func blankNoteLeftBehind() {
+        let store = makeStore()
+        let welcomeID = store.selectedID
+        let blank = store.createNote()
+
+        store.select(welcomeID)
+        #expect(store.note(id: blank.id) == nil)
+
+        store.flush()
+        #expect(!store.hasUnsavedChanges)
+        #expect(savedText(of: blank.id) == nil)
+        #expect(makeStore().notes.count == 1)
+    }
+
     @Test("Files that are not notes are left alone")
     func ignoresOtherFiles() throws {
         _ = makeStore()  // Creates the folder and the welcome note.

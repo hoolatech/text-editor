@@ -12,9 +12,19 @@ final class NoteStore {
     }
 
     private(set) var notes: [Note]
-    var selectedID: Note.ID?
+    private(set) var selectedID: Note.ID?
     var searchText = ""
     var storageProblem: StorageProblem?
+
+    // Requests from the menus to the window. Each one is a counter, and the view that
+    // carries out the request acts whenever its counter changes.
+
+    /// Asks for the insertion point to go into the editor.
+    private(set) var editorFocusRequests = 0
+    /// Asks for the insertion point to move to the editor's other pane.
+    private(set) var paneSwitchRequests = 0
+    /// Asks for the insertion point to go into the search field.
+    private(set) var searchFocusRequests = 0
 
     private let storage: NoteFileStorage?
     private let saveDelay: Duration
@@ -80,6 +90,42 @@ final class NoteStore {
         !unsavedIDs.isEmpty
     }
 
+    // MARK: Selecting
+
+    /// Selects a note, or none. Moving to a note drops any other note that was left
+    /// with nothing in it, as Notes does.
+    func select(_ id: Note.ID?) {
+        selectedID = id
+        if let id {
+            discardEmptyNotes(except: id)
+        }
+    }
+
+    private func discardEmptyNotes(except keptID: Note.ID) {
+        let discarded = notes.filter { $0.text.isEmpty && $0.id != keptID }.map(\.id)
+        guard !discarded.isEmpty else { return }
+        notes.removeAll { discarded.contains($0.id) }
+        if storage != nil {
+            // A note that was saved and then emptied still has a file. The next save removes it.
+            unsavedIDs.formUnion(discarded)
+            scheduleSave()
+        }
+    }
+
+    // MARK: Requests from the menus
+
+    func focusEditor() {
+        editorFocusRequests += 1
+    }
+
+    func switchPane() {
+        paneSwitchRequests += 1
+    }
+
+    func focusSearch() {
+        searchFocusRequests += 1
+    }
+
     // MARK: Editing
 
     /// Starts a new note and selects it. If the selected note is still empty, that one is reused.
@@ -87,11 +133,13 @@ final class NoteStore {
     func createNote() -> Note {
         searchText = ""
         if let id = selectedID, let current = note(id: id), current.text.isEmpty {
+            // Already on a blank note: use it, and make sure typing goes into it.
+            focusEditor()
             return current
         }
         let created = Note()
         notes.append(created)
-        selectedID = created.id
+        select(created.id)
         return created
     }
 
@@ -199,7 +247,8 @@ final class NoteStore {
         • The first line of a note becomes its title.
         • Notes save on their own as you type.
         • Use the search field in the sidebar to find a note.
-        • Use the pane buttons in the toolbar to split a note in two and see two parts of it at once.
+        • Use the pane buttons in the toolbar, or press ⌘\\, to split a note in two and see two parts of it at once.
+        • Press ⌘+ or ⌘- to make the text bigger or smaller.
         • Select a note and press Delete, or use the trash button, to remove it. Deleted notes go to the Trash.
         """
 }

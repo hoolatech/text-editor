@@ -4,11 +4,18 @@ import SwiftUI
 struct NoteListView: View {
     @Environment(NoteStore.self) private var store
 
+    /// Selecting goes through the store, which tidies up as the selection moves.
+    private var selection: Binding<Note.ID?> {
+        Binding(
+            get: { store.selectedID },
+            set: { store.select($0) }
+        )
+    }
+
     var body: some View {
-        @Bindable var store = store
         let notes = store.visibleNotes
 
-        List(selection: $store.selectedID) {
+        List(selection: selection) {
             ForEach(notes) { note in
                 NoteRow(note: note)
                     .tag(note.id)

@@ -99,6 +99,54 @@ struct SnapshotTests {
         }
     }
 
+    @Test("The editor with large text")
+    func largeText() throws {
+        let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.sampleText, split: .sideBySide)
+        defer { window.close() }
+
+        PaneEditorViewTests.finishTextLayout(in: editor)
+        editor.panes[1].textView.scrollToEndOfDocument(nil)
+        editor.setFontSize(24)
+        editor.layoutSubtreeIfNeeded()
+        try Snapshots.write(editor, named: "editor-side-by-side-large-text")
+    }
+
+    @Test("The app icon, as macOS shows it for the built app")
+    func appIcon() throws {
+        _ = NSApplication.shared
+        // Scripts/build-app.sh puts the app here. Without it there is nothing to draw.
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let app = root.appendingPathComponent("build/PaneNotes.app", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: app.path) else { return }
+
+        let folder = try #require(Snapshots.folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        // The icon at four sizes on white, the way Finder and the Dock would draw it.
+        let icon = NSWorkspace.shared.icon(forFile: app.path)
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 680, pixelsHigh: 560,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        let context = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        NSColor.white.setFill()
+        NSRect(x: 0, y: 0, width: 680, height: 560).fill()
+        icon.draw(in: NSRect(x: 24, y: 24, width: 512, height: 512))
+        icon.draw(in: NSRect(x: 576, y: 472, width: 64, height: 64))
+        icon.draw(in: NSRect(x: 576, y: 416, width: 32, height: 32))
+        icon.draw(in: NSRect(x: 576, y: 376, width: 16, height: 16))
+        NSGraphicsContext.restoreGraphicsState()
+
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        try png.write(to: folder.appendingPathComponent("app-icon-as-shown.png", isDirectory: false))
+    }
+
     @Test("The whole window: sidebar, toolbar and editor")
     func wholeWindow() async throws {
         _ = NSApplication.shared

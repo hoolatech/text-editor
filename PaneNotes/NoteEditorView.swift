@@ -4,6 +4,7 @@ import SwiftUI
 struct NoteEditorView: View {
     @Environment(NoteStore.self) private var store
     @AppStorage(EditorSplit.storageKey) private var split = EditorSplit.single
+    @AppStorage(EditorTextSize.storageKey) private var textSize = EditorTextSize.standard
     let noteID: Note.ID
 
     var body: some View {
@@ -21,8 +22,11 @@ struct NoteEditorView: View {
             PaneEditor(
                 text: note?.text ?? "",
                 split: split,
+                fontSize: CGFloat(EditorTextSize.clamped(textSize)),
                 // A brand-new note is ready to type in straight away.
                 focusesOnAppear: note?.text.isEmpty == true,
+                focusRequests: store.editorFocusRequests,
+                paneSwitchRequests: store.paneSwitchRequests,
                 onTextChange: { store.updateText($0, for: noteID) }
             )
         }
