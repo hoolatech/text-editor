@@ -630,8 +630,12 @@ final class PaneScrollView: NSScrollView {
     }
 
     /// True when the pane shows the very start of the text.
+    ///
+    /// This does not ask for a content inset above the text to be in view as well. AppKit
+    /// gives a pane a top inset for a moment while the window is put together, and a pane
+    /// that shows the start of its text just then still counts as being at the top.
     var isAtTop: Bool {
-        contentView.bounds.origin.y <= topOffset
+        contentView.bounds.origin.y <= 0
     }
 
     /// Shows the very start of the text.
@@ -643,9 +647,9 @@ final class PaneScrollView: NSScrollView {
     }
 
     override func tile() {
-        // When a pane changes size, the text view scrolls its insertion point into view.
-        // While the pane is still tiny, or while the text rewraps, an insertion point on the
-        // first line counts as out of view, and the pane ends up scrolled down by the text
+        // When a pane changes size, AppKit scrolls the text view to keep a page of text in
+        // view, and measures that page from the first line of text, not from the inset above
+        // it. For a pane at the very top, that leaves the pane scrolled down by the text
         // view's top inset. So a pane that was at the very top stays there.
         let wasAtTop = isAtTop
         super.tile()

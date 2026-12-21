@@ -5,9 +5,10 @@ import Testing
 
 /// Where a pane is scrolled to after it is opened, resized or restyled.
 ///
-/// When a text view changes size, AppKit scrolls its insertion point into view. With the
-/// insertion point on the first line, that used to leave a long note scrolled down by the
-/// text view's top inset: when a note was opened in two panes, and whenever the text rewrapped.
+/// When a text view changes size, AppKit scrolls it to keep a page of text in view, and
+/// measures that page from the first line of text, not from the inset above it. That used to
+/// leave a long note scrolled down by the text view's top inset: when a note was opened in two
+/// panes, whenever the text rewrapped, and when the window was put together as the app started.
 ///
 /// In these tests a split shows two long notes, one in each pane, unless a test says that
 /// both panes show the same note.
@@ -229,5 +230,32 @@ struct EditorScrollPositionTests {
         let visibleBottom = offset + pane.scrollView.contentSize.height
         #expect(offset > 500, "scrolled to \(offset)")
         #expect(visibleBottom >= pane.textView.frame.height - 40, "the end of the note is out of view")
+    }
+
+    @Test("A pane at the top stays there when AppKit gives it a content inset for a moment")
+    func passingContentInsetKeepsTheTop() {
+        let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.paragraphs, split: .sideBySide)
+        defer { window.close() }
+
+        PaneEditorViewTests.finishTextLayout(in: editor)
+        #expect(Self.offsets(editor) == [0, 0])
+
+        // The inset arrives while the pane is at the top, as it does while the app's window
+        // is put together, and the text rewraps under it.
+        for pane in editor.panes {
+            pane.scrollView.automaticallyAdjustsContentInsets = false
+            pane.scrollView.contentInsets.top = 16
+            pane.textView.scroll(NSPoint.zero)
+        }
+        window.setContentSize(NSSize(width: 520, height: 500))
+        editor.layoutSubtreeIfNeeded()
+
+        // AppKit moves the text back up when the inset goes away.
+        for pane in editor.panes {
+            pane.scrollView.contentInsets.top = 0
+        }
+        editor.layoutSubtreeIfNeeded()
+        let offsets = Self.offsets(editor)
+        #expect(offsets == [0, 0], "scrolled to \(offsets)")
     }
 }
