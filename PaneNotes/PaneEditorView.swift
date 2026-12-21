@@ -1,27 +1,46 @@
 import AppKit
 
-/// One pane of the editor: a text view inside its own scroll view.
-struct EditorPane {
-    let scrollView: PaneScrollView
-    let textView: NSTextView
+/// What one pane of the editor shows.
+struct PaneContent: Equatable {
+    /// The note in the pane.
+    var noteID: Note.ID
+    /// The note's whole text.
+    var text: String
+    /// The line above the text, which says when the note was last edited.
+    var caption = ""
 }
 
-/// A plain-text editor that can show its text in one pane or in two.
+/// The text of one note while the editor shows it, with the note's undo history.
 ///
-/// Every pane is a separate view onto the same text storage. Typing in one pane shows up
-/// in the other straight away, while each pane keeps its own scroll position and selection.
+/// Two panes that show the same note share one of these. Each pane is then a separate view
+/// onto the same text storage, so typing in one pane shows up in the other straight away.
+final class PaneDocument {
+    let noteID: Note.ID
+    let textStorage: NSTextStorage
+    let undoManager = UndoManager()
+
+    init(noteID: Note.ID, text: NSAttributedString) {
+        self.noteID = noteID
+        self.textStorage = NSTextStorage(attributedString: text)
+    }
+}
+
+/// A plain-text editor with one pane, or two. Each pane shows a note of its own, and keeps
+/// its own scroll position and selection.
 final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
-    /// Called after the person changes the text, with the whole new text.
-    var onTextChange: ((String) -> Void)?
+    /// Called after the person changes a note's text, with the note and its whole new text.
+    var onTextChange: ((Note.ID, String) -> Void)?
 
-    /// The text shared by every pane.
-    let textStorage = NSTextStorage()
+    /// Called when the person moves into the other pane, with that pane's position.
+    var onActivePaneChange: ((Int) -> Void)?
 
-    private(set) var panes: [EditorPane] = []
+    private(set) var panes: [PaneView] = []
     private(set) var split: EditorSplit = .single
 
+    /// The pane the person is working in: the one the insertion point was last in.
+    private(set) var activePane = 0
+
     let splitView = PaneSplitView()
-    private let editorUndoManager = UndoManager()
 
     /// The first pane's share of the space. A fresh split is half and half; after that the
     /// divider is the person's to drag, and it keeps its proportion when the window resizes.
@@ -29,7 +48,6 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
     private var appliedSplitLength: CGFloat = -1
     private var isPositioningDivider = false
 
-    private var newPaneStartLocation: Int?
     private var wantsFocusInWindow = false
 
     /// Neither pane can be dragged narrower, or shorter, than this.
@@ -58,7 +76,9 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
             splitView.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
 
-        addPane()
+        // Until it is given a note to show, the editor holds an empty one of its own.
+        addPane(showing: PaneDocument(noteID: UUID(), text: NSAttributedString()))
+        updateCaptionColours()
     }
 
     @available(*, unavailable)
@@ -70,32 +90,111 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         true
     }
 
-    /// The text background behind everything, so the divider is drawn over the right colour.
+    /// The text background behind everything, so the captions and the divider are drawn
+    /// over the right colour.
     override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
         // The dirty rectangle can reach outside the view, so stay within its bounds.
         dirtyRect.intersection(bounds).fill()
     }
 
-    // MARK: Text
+    // MARK: Showing notes
 
-    /// Replaces the whole text from outside the editor, for example when it first shows a note.
-    /// Does nothing if the editor already holds this text.
-    func setText(_ text: String) {
-        guard textStorage.string != text else { return }
+    /// Shows one note in one pane, or two notes in two panes side by side or stacked.
+    ///
+    /// A pane that already shows its note is left as it is, with its place in the text, its
+    /// selection and its undo history. A pane that is given another note starts at the top of it.
+    /// - Parameter activePane: The pane the person is working in.
+    func show(_ contents: [PaneContent], split newSplit: EditorSplit, activePane newActivePane: Int = 0) {
+        guard let first = contents.first else { return }
+        // Two panes need two notes.
+        let arrangement: EditorSplit = contents.count > 1 ? newSplit : .single
+
+        if arrangement == .single {
+            if panes.count > 1 {
+                removePane(at: 1 - indexOfPane(toKeepFor: first.noteID))
+            }
+            split = .single
+            show(first, in: panes[0])
+        } else {
+            show(first, in: panes[0])
+            if arrangement != split {
+                split = arrangement
+                // Start every new arrangement half and half. Forgetting the last placement first
+                // also keeps the resizes below from being taken for the person dragging the divider.
+                dividerRatio = 0.5
+                appliedSplitLength = -1
+
+                // A vertical divider puts the panes side by side.
+                splitView.isVertical = (arrangement == .sideBySide)
+                if panes.count == 1 {
+                    addPane(showing: document(for: contents[1]))
+                }
+                splitView.adjustSubviews()
+                needsLayout = true
+            }
+            show(contents[1], in: panes[1])
+        }
+        setActivePane(newActivePane)
+    }
+
+    private func show(_ content: PaneContent, in pane: PaneView) {
+        if pane.captionLabel.stringValue != content.caption {
+            pane.captionLabel.stringValue = content.caption
+        }
+
+        if pane.document.noteID != content.noteID {
+            let previous = pane.document
+            pane.show(document(for: content), typingAttributes: textAttributes)
+            forgetUndoHistory(of: previous)
+        }
+        // The pane's note may still hold other text, if it was changed outside the editor.
+        setText(content.text, of: pane.document)
+    }
+
+    /// The text of a note: the one a pane already shows, so that both panes stay in step,
+    /// or else a new one.
+    private func document(for content: PaneContent) -> PaneDocument {
+        if let pane = panes.first(where: { $0.document.noteID == content.noteID }) {
+            return pane.document
+        }
+        return PaneDocument(
+            noteID: content.noteID,
+            text: NSAttributedString(string: content.text, attributes: textAttributes)
+        )
+    }
+
+    /// Replaces a note's whole text from outside the editor. Does nothing if the editor
+    /// already holds this text, which is so whenever the change came from the editor itself.
+    private func setText(_ text: String, of document: PaneDocument) {
+        guard document.textStorage.string != text else { return }
+        let showing = panes.filter { $0.document === document }
         // Never pull the text out from under an input method that is in the middle of a word.
-        guard !panes.contains(where: { $0.textView.hasMarkedText() }) else { return }
+        guard !showing.contains(where: { $0.textView.hasMarkedText() }) else { return }
 
-        textStorage.setAttributedString(NSAttributedString(string: text, attributes: textAttributes))
-        editorUndoManager.removeAllActions()
-        for pane in panes {
+        document.textStorage.setAttributedString(NSAttributedString(string: text, attributes: textAttributes))
+        document.undoManager.removeAllActions()
+        for pane in showing {
             pane.textView.setSelectedRange(NSRange(location: 0, length: 0))
             pane.scrollView.scrollToTop()
         }
     }
 
-    /// Changes the size of all the text. This is a matter of display, not an edit: the note
-    /// is not reported as changed, and there is nothing to undo.
+    /// Starts a note's undo history again, if a pane still shows the note.
+    ///
+    /// Undo steps can refer to the pane they were made in. Once that pane has gone, or has
+    /// moved on to another note, replaying them from the pane that is left is not safe.
+    private func forgetUndoHistory(of document: PaneDocument) {
+        let showing = panes.filter { $0.document === document }
+        guard !showing.isEmpty else { return }
+        document.undoManager.removeAllActions()
+        for pane in showing {
+            pane.textView.breakUndoCoalescing()
+        }
+    }
+
+    /// Changes the size of all the text. This is a matter of display, not an edit: no note
+    /// is reported as changed, and there is nothing to undo.
     func setFontSize(_ newSize: CGFloat) {
         guard newSize > 0, newSize != fontSize else { return }
         // Remember the place each pane is showing, to come back to it afterwards.
@@ -104,9 +203,14 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         fontSize = newSize
 
         let attributes = textAttributes
-        let wholeText = NSRange(location: 0, length: textStorage.length)
-        if wholeText.length > 0, let font = attributes[.font] {
-            textStorage.addAttribute(.font, value: font, range: wholeText)
+        var restyled: [PaneDocument] = []
+        for pane in panes where !restyled.contains(where: { $0 === pane.document }) {
+            restyled.append(pane.document)
+            let textStorage = pane.document.textStorage
+            let wholeText = NSRange(location: 0, length: textStorage.length)
+            if wholeText.length > 0, let font = attributes[.font] {
+                textStorage.addAttribute(.font, value: font, range: wholeText)
+            }
         }
         for (index, pane) in panes.enumerated() {
             pane.textView.typingAttributes = attributes
@@ -121,98 +225,65 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
 
     // MARK: Panes
 
-    /// Shows the text in one pane, or in two panes side by side or stacked.
-    func setSplit(_ newSplit: EditorSplit) {
-        guard newSplit != split else { return }
-        split = newSplit
-
-        if newSplit == .single {
-            removeSecondPane()
-            return
+    /// Adds a pane that shows `document`.
+    @discardableResult
+    private func addPane(showing document: PaneDocument) -> PaneView {
+        let pane = PaneView(document: document, typingAttributes: textAttributes, delegate: self)
+        pane.onBecomeActive = { [weak self, weak pane] in
+            guard let self, let pane else { return }
+            self.paneDidBecomeActive(pane)
         }
+        panes.append(pane)
+        splitView.addArrangedSubview(pane)
+        return pane
+    }
 
-        // Start every new arrangement half and half. Forgetting the last placement first
-        // also keeps the resizes below from being taken for the person dragging the divider.
-        dividerRatio = 0.5
-        appliedSplitLength = -1
+    private func removePane(at index: Int) {
+        guard panes.count > 1 else { return }
+        let pane = panes.remove(at: index)
+        let hadInsertionPoint = window?.firstResponder === pane.textView
 
-        // A vertical divider puts the panes side by side.
-        splitView.isVertical = (newSplit == .sideBySide)
-        if panes.count == 1 {
-            newPaneStartLocation = firstVisibleCharacter(in: panes[0])
-            addPane()
+        pane.onBecomeActive = nil
+        pane.discardTextViews()
+        pane.removeFromSuperview()
+        activePane = 0
+        forgetUndoHistory(of: pane.document)
+
+        if hadInsertionPoint {
+            window?.makeFirstResponder(panes[0].textView)
         }
         splitView.adjustSubviews()
         needsLayout = true
     }
 
-    /// Adds a pane that is one more view onto `textStorage`.
-    ///
-    /// The text storage owns each pane's layout manager, which owns its text container,
-    /// so the storage is the single owner of all the text machinery.
-    @discardableResult
-    private func addPane() -> EditorPane {
-        // The scroll view and text view start at a matching, nominal size. The split view
-        // gives the scroll view its real size, and the text view's width follows it.
-        let scrollView = PaneScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = false
-        scrollView.autohidesScrollers = true
-        scrollView.borderType = .noBorder
-        scrollView.drawsBackground = false
-        let contentSize = scrollView.contentSize
-
-        let layoutManager = NSLayoutManager()
-        textStorage.addLayoutManager(layoutManager)
-
-        let container = NSTextContainer(
-            size: NSSize(width: contentSize.width, height: CGFloat.greatestFiniteMagnitude)
-        )
-        container.widthTracksTextView = true
-        layoutManager.addTextContainer(container)
-
-        let textView = NSTextView(frame: NSRect(origin: .zero, size: contentSize), textContainer: container)
-        textView.delegate = self
-        textView.isRichText = false
-        textView.importsGraphics = false
-        textView.allowsUndo = true
-        textView.usesFindBar = true
-        textView.isIncrementalSearchingEnabled = true
-        textView.isAutomaticQuoteSubstitutionEnabled = false
-        textView.isAutomaticDashSubstitutionEnabled = false
-        textView.isContinuousSpellCheckingEnabled = true
-        textView.typingAttributes = textAttributes
-        textView.backgroundColor = .textBackgroundColor
-        textView.textContainerInset = NSSize(width: 8, height: 10)
-        textView.minSize = NSSize(width: 0, height: contentSize.height)
-        textView.maxSize = NSSize(
-            width: CGFloat.greatestFiniteMagnitude,
-            height: CGFloat.greatestFiniteMagnitude
-        )
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
-        scrollView.documentView = textView
-
-        let pane = EditorPane(scrollView: scrollView, textView: textView)
-        panes.append(pane)
-        splitView.addArrangedSubview(scrollView)
-        return pane
+    /// Which of two panes stays when the editor goes back to one: the pane that already shows
+    /// the note that is staying. If both do, or neither does, it is the pane the person is in.
+    private func indexOfPane(toKeepFor noteID: Note.ID) -> Int {
+        if panes[activePane].document.noteID == noteID {
+            return activePane
+        }
+        return panes.firstIndex { $0.document.noteID == noteID } ?? activePane
     }
 
-    private func removeSecondPane() {
-        newPaneStartLocation = nil
-        guard panes.count > 1 else { return }
+    private func paneDidBecomeActive(_ pane: PaneView) {
+        guard let index = panes.firstIndex(where: { $0 === pane }), index != activePane else { return }
+        activePane = index
+        updateCaptionColours()
+        onActivePaneChange?(index)
+    }
 
-        let pane = panes.removeLast()
-        if let window, window.firstResponder === pane.textView {
-            window.makeFirstResponder(panes[0].textView)
+    private func setActivePane(_ index: Int) {
+        activePane = min(max(index, 0), panes.count - 1)
+        updateCaptionColours()
+    }
+
+    /// In a split, the caption of the pane the person is working in stands out a little
+    /// from the other one.
+    private func updateCaptionColours() {
+        for (index, pane) in panes.enumerated() {
+            let isActive = panes.count == 1 || index == activePane
+            pane.captionLabel.textColor = isActive ? NSColor.secondaryLabelColor : NSColor.tertiaryLabelColor
         }
-        pane.scrollView.removeFromSuperview()
-        if let layoutManager = pane.textView.layoutManager {
-            textStorage.removeLayoutManager(layoutManager)
-        }
-        needsLayout = true
     }
 
     /// The space the two panes share, along the direction they are arranged in.
@@ -233,17 +304,11 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         splitView.setPosition((length * dividerRatio).rounded(), ofDividerAt: 0)
         splitView.layoutSubtreeIfNeeded()
         isPositioningDivider = false
-
-        // A new pane starts out showing the same place as the first one.
-        if let location = newPaneStartLocation {
-            newPaneStartLocation = nil
-            scroll(panes[1], toShowCharacterAt: location)
-        }
     }
 
     /// The first character of the text that a pane has in view. A line that only just
     /// peeks in at the top does not count.
-    func firstVisibleCharacter(in pane: EditorPane) -> Int {
+    func firstVisibleCharacter(in pane: PaneView) -> Int {
         guard let layoutManager = pane.textView.layoutManager,
               let container = pane.textView.textContainer else { return 0 }
         // Before the editor has a size, nothing is in view.
@@ -259,13 +324,13 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
     }
 
     /// Scrolls a pane so the line holding the character at `location` is at its top.
-    private func scroll(_ pane: EditorPane, toShowCharacterAt location: Int) {
+    private func scroll(_ pane: PaneView, toShowCharacterAt location: Int) {
         guard location > 0,
               let layoutManager = pane.textView.layoutManager,
               let container = pane.textView.textContainer else { return }
         // Lay out the whole text first, so the pane is tall enough to scroll that far.
         layoutManager.ensureLayout(for: container)
-        let length = textStorage.length
+        let length = pane.document.textStorage.length
         let start = min(location, length)
         let characterRange = NSRange(location: start, length: start < length ? 1 : 0)
         let glyphRange = layoutManager.glyphRange(forCharacterRange: characterRange, actualCharacterRange: nil)
@@ -284,7 +349,7 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         // The split view also reports the resizes it makes on its own, when the editor changes
         // size. Only a resize at the size the divider was last placed for is the person's drag.
         guard length > 0, length == appliedSplitLength else { return }
-        let firstFrame = panes[0].scrollView.frame
+        let firstFrame = panes[0].frame
         let firstLength = splitView.isVertical ? firstFrame.width : firstFrame.height
         dividerRatio = min(max(firstLength / length, 0), 1)
     }
@@ -304,22 +369,23 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
 
     // MARK: Focus
 
-    /// Puts the insertion point in the first pane, as soon as the editor is in a window.
+    /// Puts the insertion point in the pane the person is working in, as soon as the editor
+    /// is in a window.
     func focus() {
         if let window {
-            window.makeFirstResponder(panes[0].textView)
+            window.makeFirstResponder(panes[activePane].textView)
         } else {
             wantsFocusInWindow = true
         }
     }
 
-    /// Moves the insertion point to the other pane. With one pane, or when the insertion
-    /// point is somewhere else in the window, it goes to the first pane.
+    /// Moves the insertion point to the other pane. When the insertion point is somewhere
+    /// else in the window, it goes to the pane the person was not working in. With one pane,
+    /// it goes to that pane.
     func switchPane() {
         guard let window else { return }
-        let current = panes.firstIndex { $0.textView === window.firstResponder }
-        let next = current.map { ($0 + 1) % panes.count } ?? 0
-        window.makeFirstResponder(panes[next].textView)
+        let current = panes.firstIndex { $0.textView === window.firstResponder } ?? activePane
+        window.makeFirstResponder(panes[(current + 1) % panes.count].textView)
     }
 
     override func viewDidMoveToWindow() {
@@ -329,19 +395,215 @@ final class PaneEditorView: NSView, NSTextViewDelegate, NSSplitViewDelegate {
         // Wait a beat, because SwiftUI is still putting the view in place.
         Task { @MainActor [weak self] in
             guard let self, let window = self.window else { return }
-            window.makeFirstResponder(self.panes[0].textView)
+            window.makeFirstResponder(self.panes[self.activePane].textView)
         }
     }
 
     // MARK: NSTextViewDelegate
 
     func textDidChange(_ notification: Notification) {
-        onTextChange?(textStorage.string)
+        guard let textView = notification.object as? NSTextView,
+              let pane = panes.first(where: { $0.textView === textView }) else { return }
+        onTextChange?(pane.document.noteID, pane.document.textStorage.string)
     }
 
-    /// One undo history for the whole editor, so undo works the same from either pane.
+    /// One undo history for each note, so undo works the same from either pane when both
+    /// show the same note.
     func undoManager(for view: NSTextView) -> UndoManager? {
-        editorUndoManager
+        panes.first { $0.textView === view }?.document.undoManager
+    }
+}
+
+/// One pane of the editor: a caption, and under it one note's text in a scroll view of its own.
+final class PaneView: NSView {
+    /// The height of the strip at the top of a pane that holds the caption.
+    static let captionStripHeight: CGFloat = 25
+
+    /// The line above the text, which says when the note was last edited.
+    let captionLabel = NSTextField(labelWithString: "")
+
+    private(set) var scrollView: PaneScrollView
+    private(set) var textView: PaneTextView
+
+    /// The note this pane shows.
+    private(set) var document: PaneDocument
+
+    /// Called when the insertion point moves into this pane.
+    var onBecomeActive: (() -> Void)?
+
+    init(
+        document: PaneDocument,
+        typingAttributes: [NSAttributedString.Key: Any],
+        delegate: NSTextViewDelegate?
+    ) {
+        self.document = document
+        let views = PaneView.makeTextViews(for: document, typingAttributes: typingAttributes)
+        self.scrollView = views.scrollView
+        self.textView = views.textView
+        // A nominal size. The split view gives the pane its real one.
+        super.init(frame: NSRect(x: 0, y: 0, width: 400, height: 300 + PaneView.captionStripHeight))
+
+        captionLabel.font = NSFont.preferredFont(forTextStyle: .caption1)
+        captionLabel.textColor = NSColor.secondaryLabelColor
+        captionLabel.alignment = .center
+        captionLabel.lineBreakMode = .byTruncatingTail
+        addSubview(captionLabel)
+        installTextViews(delegate: delegate)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("PaneView is created in code")
+    }
+
+    /// Flipped, so the caption strip is measured from the top.
+    override var isFlipped: Bool {
+        true
+    }
+
+    // MARK: The pane's note
+
+    /// Shows another note in this pane, in a new text view: at the top, with nothing
+    /// selected, and with no find bar left over from the last note.
+    func show(_ newDocument: PaneDocument, typingAttributes: [NSAttributedString.Key: Any]) {
+        let delegate = textView.delegate
+        let hadInsertionPoint = window?.firstResponder === textView
+        discardTextViews()
+
+        document = newDocument
+        let views = PaneView.makeTextViews(for: newDocument, typingAttributes: typingAttributes)
+        scrollView = views.scrollView
+        textView = views.textView
+        installTextViews(delegate: delegate)
+        if hadInsertionPoint {
+            window?.makeFirstResponder(textView)
+        }
+    }
+
+    /// Takes this pane's text view away from its note's text, before the pane shows another
+    /// note or goes away.
+    func discardTextViews() {
+        textView.inputContext?.discardMarkedText()
+        textView.delegate = nil
+        textView.onBecomeFirstResponder = nil
+        scrollView.removeFromSuperview()
+        if let layoutManager = textView.layoutManager {
+            document.textStorage.removeLayoutManager(layoutManager)
+        }
+    }
+
+    private func installTextViews(delegate: NSTextViewDelegate?) {
+        textView.delegate = delegate
+        textView.onBecomeFirstResponder = { [weak self] in
+            self?.onBecomeActive?()
+        }
+        addSubview(scrollView)
+        tileSubviews()
+    }
+
+    /// A scroll view and a text view that is one more view onto the note's text.
+    ///
+    /// The text storage owns each layout manager, which owns its text container, so the
+    /// storage is the single owner of all the text machinery.
+    private static func makeTextViews(
+        for document: PaneDocument,
+        typingAttributes: [NSAttributedString.Key: Any]
+    ) -> (scrollView: PaneScrollView, textView: PaneTextView) {
+        // The scroll view and text view start at a matching, nominal size. The pane gives
+        // the scroll view its real size, and the text view's width follows it.
+        let scrollView = PaneScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.borderType = .noBorder
+        scrollView.drawsBackground = false
+        let contentSize = scrollView.contentSize
+
+        let layoutManager = NSLayoutManager()
+        document.textStorage.addLayoutManager(layoutManager)
+
+        let container = NSTextContainer(
+            size: NSSize(width: contentSize.width, height: CGFloat.greatestFiniteMagnitude)
+        )
+        container.widthTracksTextView = true
+        layoutManager.addTextContainer(container)
+
+        let textView = PaneTextView(frame: NSRect(origin: .zero, size: contentSize), textContainer: container)
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isContinuousSpellCheckingEnabled = true
+        textView.typingAttributes = typingAttributes
+        textView.backgroundColor = .textBackgroundColor
+        textView.textContainerInset = NSSize(width: 8, height: 10)
+        textView.minSize = NSSize(width: 0, height: contentSize.height)
+        textView.maxSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        scrollView.documentView = textView
+        return (scrollView, textView)
+    }
+
+    // MARK: Layout
+
+    /// Puts the caption in its strip along the top, and the text in all the space below.
+    private func tileSubviews() {
+        let strip = PaneView.captionStripHeight
+        let captionFrame = NSRect(x: 8, y: 8, width: max(0, bounds.width - 16), height: 13)
+        if captionLabel.frame != captionFrame {
+            captionLabel.frame = captionFrame
+        }
+        let textFrame = NSRect(x: 0, y: strip, width: bounds.width, height: max(0, bounds.height - strip))
+        if scrollView.frame != textFrame {
+            scrollView.frame = textFrame
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        tileSubviews()
+    }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        tileSubviews()
+    }
+
+    override func layout() {
+        super.layout()
+        tileSubviews()
+    }
+
+    /// A click on the caption counts as a click on the pane itself.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === captionLabel ? self : hit
+    }
+
+    /// A click on the caption strip puts the insertion point in this pane.
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(textView)
+    }
+}
+
+/// A text view that says when the insertion point moves into it.
+final class PaneTextView: NSTextView {
+    var onBecomeFirstResponder: (() -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became {
+            onBecomeFirstResponder?()
+        }
+        return became
     }
 }
 

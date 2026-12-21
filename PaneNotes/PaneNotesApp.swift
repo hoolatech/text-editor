@@ -3,6 +3,8 @@ import SwiftUI
 @main
 struct PaneNotesApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    /// The arrangement of panes, as the store last saved it. The menus read it from here,
+    /// and change it through the store, which gives a new pane its note.
     @AppStorage(EditorSplit.storageKey) private var split = EditorSplit.single
     @AppStorage(EditorTextSize.storageKey) private var textSize = EditorTextSize.standard
 
@@ -11,7 +13,7 @@ struct PaneNotesApp: App {
         Binding(
             get: { split == mode },
             set: { isOn in
-                split = isOn ? mode : .single
+                appDelegate.store.setSplit(isOn ? mode : .single)
             }
         )
     }

@@ -2,7 +2,15 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(NoteStore.self) private var store
-    @AppStorage(EditorSplit.storageKey) private var split = EditorSplit.single
+
+    /// The arrangement of panes, for the toolbar. Changing it goes through the store, which
+    /// gives a new pane its note.
+    private var split: Binding<EditorSplit> {
+        Binding(
+            get: { store.split },
+            set: { store.setSplit($0) }
+        )
+    }
 
     private var isShowingStorageProblem: Binding<Bool> {
         Binding(
@@ -17,14 +25,16 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var bindableStore = store
+        // Reading the arrangement here makes sure the toolbar follows a change made from
+        // the View menu.
+        let _ = store.split
 
         NavigationSplitView {
             NoteListView()
                 .navigationSplitViewColumnWidth(min: 200, ideal: 250, max: 400)
         } detail: {
             if let id = store.selectedID, store.note(id: id) != nil {
-                NoteEditorView(noteID: id)
-                    .id(id)
+                NoteEditorView()
             } else {
                 ContentUnavailableView(
                     "No Note Selected",
@@ -37,7 +47,7 @@ struct ContentView: View {
         .modifier(SearchFieldFocus(requests: store.searchFocusRequests))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Picker("Panes", selection: $split) {
+                Picker("Panes", selection: split) {
                     Image(systemName: "rectangle")
                         .accessibilityLabel("One Pane")
                         .tag(EditorSplit.single)
@@ -49,7 +59,7 @@ struct ContentView: View {
                         .tag(EditorSplit.stacked)
                 }
                 .pickerStyle(.segmented)
-                .help("Show the note in one pane, or split it in two")
+                .help("Show one pane, or two panes with a note in each")
             }
 
             ToolbarItemGroup(placement: .primaryAction) {

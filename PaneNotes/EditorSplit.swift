@@ -1,6 +1,6 @@
 import Foundation
 
-/// How the editor shows the selected note.
+/// How the editor is arranged. Each pane shows a note of its own.
 enum EditorSplit: String, CaseIterable {
     /// One pane.
     case single

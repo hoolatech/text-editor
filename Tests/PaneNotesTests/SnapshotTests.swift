@@ -44,11 +44,13 @@ struct SnapshotTests {
         return lines.joined(separator: "\n")
     }()
 
+    static let shoppingList = "Shopping list\nMilk\nEggs\nBread"
+
     static func sampleStore() -> NoteStore {
         let now = Date()
         return NoteStore(notes: [
             Note(text: sampleText, modified: now),
-            Note(text: "Shopping list\nMilk\nEggs\nBread", modified: now.addingTimeInterval(-3_600)),
+            Note(text: shoppingList, modified: now.addingTimeInterval(-3_600)),
             Note(text: "Ideas\nA plain-text notes app with split panes", modified: now.addingTimeInterval(-3 * 86_400)),
             Note(text: "", modified: now.addingTimeInterval(-10 * 86_400)),
         ])
@@ -81,16 +83,13 @@ struct SnapshotTests {
         ]
         for (appearanceName, appearance) in appearances {
             for (splitName, split) in splits {
+                // In a split, the second pane shows another, shorter note.
                 let (editor, window) = PaneEditorViewTests.makeEditor(
-                    text: Self.sampleText, split: split, appearance: appearance
+                    text: Self.sampleText, split: split, secondText: Self.shoppingList, appearance: appearance
                 )
                 defer { window.close() }
 
                 PaneEditorViewTests.finishTextLayout(in: editor)
-                if editor.panes.count == 2 {
-                    // Show a different part of the note in the second pane.
-                    editor.panes[1].textView.scrollToEndOfDocument(nil)
-                }
                 let url = try Snapshots.write(editor, named: "editor-\(splitName)-\(appearanceName)")
                 let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
                 let size = try #require(attributes[.size] as? Int)
@@ -101,11 +100,12 @@ struct SnapshotTests {
 
     @Test("The editor with large text")
     func largeText() throws {
-        let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.sampleText, split: .sideBySide)
+        let (editor, window) = PaneEditorViewTests.makeEditor(
+            text: Self.sampleText, split: .sideBySide, secondText: Self.shoppingList
+        )
         defer { window.close() }
 
         PaneEditorViewTests.finishTextLayout(in: editor)
-        editor.panes[1].textView.scrollToEndOfDocument(nil)
         editor.setFontSize(24)
         editor.layoutSubtreeIfNeeded()
         try Snapshots.write(editor, named: "editor-side-by-side-large-text")
@@ -149,8 +149,24 @@ struct SnapshotTests {
 
     @Test("The whole window: sidebar, toolbar and editor")
     func wholeWindow() async throws {
-        _ = NSApplication.shared
+        try await Self.writeWindowPictures(of: Self.sampleStore(), named: "window")
+    }
+
+    @Test("The whole window with a note in each of two panes")
+    func wholeWindowWithTwoPanes() async throws {
         let store = Self.sampleStore()
+        // The new pane opens empty. Then the shopping list is picked for it from the sidebar.
+        store.setSplit(.sideBySide)
+        try await Self.writeWindowPictures(of: store, named: "window-new-pane")
+
+        let shoppingList = try #require(store.notes.first(where: { $0.text == Self.shoppingList }))
+        store.select(shoppingList.id)
+        try await Self.writeWindowPictures(of: store, named: "window-two-notes")
+    }
+
+    /// Draws the app's window for `store` into `<name>-content.png` and `<name>-with-toolbar.png`.
+    static func writeWindowPictures(of store: NoteStore, named name: String) async throws {
+        _ = NSApplication.shared
 
         let hosting = NSHostingController(rootView: ContentView().environment(store))
         hosting.sceneBridgingOptions = .all
@@ -173,10 +189,10 @@ struct SnapshotTests {
         }
 
         let content = try #require(window.contentView)
-        try Snapshots.write(content, named: "window-content")
+        try Snapshots.write(content, named: "\(name)-content")
         // The frame view also holds the title bar and toolbar. It may not draw off screen.
         if let frameView = content.superview {
-            try Snapshots.write(frameView, named: "window-with-toolbar")
+            try Snapshots.write(frameView, named: "\(name)-with-toolbar")
         }
     }
 }

@@ -4,7 +4,9 @@ import SwiftUI
 struct NoteListView: View {
     @Environment(NoteStore.self) private var store
 
-    /// Selecting goes through the store, which tidies up as the selection moves.
+    /// The note selected in the list is the one in the pane the person is working in.
+    /// Selecting goes through the store, which shows the note in that pane and tidies up
+    /// as the selection moves.
     private var selection: Binding<Note.ID?> {
         Binding(
             get: { store.selectedID },
@@ -14,6 +16,9 @@ struct NoteListView: View {
 
     var body: some View {
         let notes = store.visibleNotes
+        // Reading the selection here makes sure the list follows when the person moves
+        // into the other pane, which changes nothing else in the list.
+        let _ = store.selectedID
 
         List(selection: selection) {
             ForEach(notes) { note in

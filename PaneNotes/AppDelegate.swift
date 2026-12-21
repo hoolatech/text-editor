@@ -3,7 +3,7 @@ import AppKit
 /// Owns the notes for the life of the app, and makes sure they are saved before it goes away.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let store = NoteStore(storage: .standard)
+    let store = NoteStore(storage: .standard, defaults: UserDefaults.standard)
 
     func applicationWillResignActive(_ notification: Notification) {
         store.flush()

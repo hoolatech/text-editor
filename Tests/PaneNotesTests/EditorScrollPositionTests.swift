@@ -8,6 +8,9 @@ import Testing
 /// When a text view changes size, AppKit scrolls its insertion point into view. With the
 /// insertion point on the first line, that used to leave a long note scrolled down by the
 /// text view's top inset: when a note was opened in two panes, and whenever the text rewrapped.
+///
+/// In these tests a split shows two long notes, one in each pane, unless a test says that
+/// both panes show the same note.
 @MainActor
 @Suite("Where a pane is scrolled to")
 struct EditorScrollPositionTests {
@@ -38,7 +41,8 @@ struct EditorScrollPositionTests {
     /// editor is created with no size and gets its size afterwards.
     static func showThroughSwiftUI(
         text: String,
-        split: EditorSplit
+        split: EditorSplit,
+        sameNote: Bool = false
     ) async throws -> (editor: PaneEditorView, window: NSWindow) {
         _ = NSApplication.shared
         let frame = NSRect(x: 0, y: 0, width: 642, height: 523)
@@ -49,13 +53,15 @@ struct EditorScrollPositionTests {
         window.appearance = NSAppearance(named: .aqua)
 
         let host = NSHostingView(rootView: PaneEditor(
-            text: text,
+            contents: PaneEditorViewTests.contents(text, split: split, sameNote: sameNote),
             split: split,
+            activePane: 0,
             fontSize: CGFloat(EditorTextSize.standard),
             focusesOnAppear: false,
             focusRequests: 0,
             paneSwitchRequests: 0,
-            onTextChange: { _ in }
+            onTextChange: { _, _ in },
+            onActivePaneChange: { _ in }
         ))
         host.frame = frame
         window.contentView = host
@@ -94,6 +100,53 @@ struct EditorScrollPositionTests {
         }
         let settled = Self.offsets(editor)
         #expect(settled.allSatisfy { $0 == 0 }, "after layout, scrolled to \(settled)")
+    }
+
+    @Test(
+        "The same long note in two panes opens at the very top of both",
+        arguments: [EditorSplit.sideBySide, .stacked]
+    )
+    func sameNoteOpensAtTheTop(split: EditorSplit) async throws {
+        let (editor, window) = try await Self.showThroughSwiftUI(
+            text: Self.paragraphs, split: split, sameNote: true
+        )
+        defer { window.close() }
+
+        #expect(editor.panes.count == 2)
+        #expect(editor.panes[0].document === editor.panes[1].document)
+        let offsets = Self.offsets(editor)
+        #expect(offsets.allSatisfy { $0 == 0 }, "scrolled to \(offsets)")
+
+        PaneEditorViewTests.finishTextLayout(in: editor)
+        editor.layoutSubtreeIfNeeded()
+        let settled = Self.offsets(editor)
+        #expect(settled.allSatisfy { $0 == 0 }, "after layout, scrolled to \(settled)")
+    }
+
+    @Test(
+        "Another long note shown in a pane opens at the very top",
+        arguments: [EditorSplit.single, .sideBySide, .stacked]
+    )
+    func anotherNoteOpensAtTheTop(split: EditorSplit) {
+        let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.shortLines, split: split)
+        defer { window.close() }
+
+        PaneEditorViewTests.finishTextLayout(in: editor)
+        // Scroll the first pane down its note, then show another long note in that pane.
+        editor.panes[0].textView.scroll(NSPoint(x: 0, y: 1500))
+        #expect(Self.offsets(editor)[0] == 1500)
+
+        var contents = PaneEditorViewTests.contents(Self.shortLines, split: split)
+        contents[0] = PaneContent(noteID: UUID(), text: Self.paragraphs, caption: "Another note")
+        editor.show(contents, split: split)
+        editor.layoutSubtreeIfNeeded()
+        #expect(Self.offsets(editor)[0] == 0)
+
+        PaneEditorViewTests.finishTextLayout(in: editor)
+        editor.layoutSubtreeIfNeeded()
+        let pane = editor.panes[0]
+        #expect(pane.textView.frame.height > pane.scrollView.contentSize.height + 100)
+        #expect(Self.offsets(editor)[0] == 0)
     }
 
     @Test(
@@ -163,7 +216,7 @@ struct EditorScrollPositionTests {
         #expect(Self.offsets(editor) == [0])
 
         // Type at the end until the note is several times as tall as the pane.
-        pane.textView.setSelectedRange(NSRange(location: editor.textStorage.length, length: 0))
+        pane.textView.setSelectedRange(NSRange(location: pane.document.textStorage.length, length: 0))
         for number in 11...120 {
             pane.textView.insertText("\nLine \(number)", replacementRange: pane.textView.selectedRange())
             editor.layoutSubtreeIfNeeded()
