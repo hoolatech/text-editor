@@ -156,7 +156,25 @@ image does not change the two sizes macOS makes itself.)
 
 ## Signing and the App Sandbox
 
-Builds are signed "ad hoc", without an Apple Developer ID, with the hardened runtime on and
-the App Sandbox off. With an ad-hoc signature macOS treats every new build of a sandboxed
-app as a different app and asks before letting it back into its own container, so the
-sandbox is best turned on together with a real signing identity.
+Builds from `Scripts/build-app.sh`, and Debug builds in Xcode, are signed "ad hoc", without
+an Apple Developer ID, with the hardened runtime on and the App Sandbox off. With an ad-hoc
+signature macOS treats every new build of a sandboxed app as a different app and asks before
+letting it back into its own container.
+
+Release builds in Xcode are for the Mac App Store. They need an Apple Developer account and
+have the App Sandbox on. A sandboxed copy keeps its notes in
+`~/Library/Containers/com.hoolatech.PaneNotes/Data/Library/Application Support/PaneNotes/Notes`.
+The first time it runs, macOS moves the notes of an earlier, unsandboxed copy there, as
+`PaneNotes/container-migration.plist` tells it to. macOS does this only while it creates the
+container, so not on a Mac that already has a container for PaneNotes.
+
+## Mac App Store
+
+```sh
+TEAM_ID=XXXXXXXXXX Scripts/app-store.sh          # signed package in build/app-store
+TEAM_ID=XXXXXXXXXX Scripts/app-store.sh upload   # sends the build to App Store Connect
+```
+
+The script needs Xcode signed in to an account in the Apple Developer Program. It has not
+been run yet. The text for the store page is in `AppStore/listing.md`, and the privacy policy
+is `PRIVACY.md`.

@@ -32,8 +32,8 @@ esac
 
 APP_NAME="PaneNotes"
 BUNDLE_ID="com.hoolatech.PaneNotes"
-VERSION="0.3"
-BUILD_NUMBER="3"
+VERSION="1.0"
+BUILD_NUMBER="4"
 MIN_MACOS="14.0"
 APP="build/$APP_NAME.app"
 ICON_PNGS="PaneNotes/Assets.xcassets/AppIcon.appiconset"

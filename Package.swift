@@ -11,7 +11,7 @@ let package = Package(
         .executableTarget(
             name: "PaneNotes",
             path: "PaneNotes",
-            exclude: ["Assets.xcassets"]
+            exclude: ["Assets.xcassets", "container-migration.plist"]
         ),
         .testTarget(
             name: "PaneNotesTests",
