@@ -29,11 +29,13 @@ extension PaneEditorViewTests {
 
     /// The layout of a `TestArrangement`, with what each pane shows: the first of
     /// `contents` in one pane, or the first two in two panes.
+    /// - Parameter ids: The panes to use, first and second. With none, they are `paneIDs`.
     static func arrangement(
         _ contents: [PaneContent],
         split: TestArrangement,
-        ids: [Pane.ID] = paneIDs
+        ids chosenIDs: [Pane.ID]? = nil
     ) -> (layout: PaneLayout, contents: [Pane.ID: PaneContent]) {
+        let ids = chosenIDs ?? paneIDs
         let first = Pane(id: ids[0], noteID: contents[0].noteID)
         guard contents.count > 1, let direction = split.direction else {
             return (.pane(first), [first.id: contents[0]])
