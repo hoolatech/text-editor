@@ -43,7 +43,7 @@ struct EditorScrollPositionTests {
     /// editor is created with no size and gets its size afterwards.
     static func showThroughSwiftUI(
         text: String,
-        split: EditorSplit,
+        split: TestArrangement,
         sameNote: Bool = false
     ) async throws -> (editor: PaneEditorView, window: NSWindow) {
         _ = NSApplication.shared
@@ -54,14 +54,16 @@ struct EditorScrollPositionTests {
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
 
+        let arrangement = PaneEditorViewTests.arrangement(
+            PaneEditorViewTests.contents(text, split: split, sameNote: sameNote), split: split
+        )
         let host = NSHostingView(rootView: PaneEditor(
-            contents: PaneEditorViewTests.contents(text, split: split, sameNote: sameNote),
-            split: split,
-            activePane: 0,
+            layout: arrangement.layout,
+            contents: arrangement.contents,
+            activePane: PaneEditorViewTests.paneIDs[0],
             fontSize: CGFloat(EditorTextSize.standard),
             focusesOnAppear: false,
             focusRequests: 0,
-            paneSwitchRequests: 0,
             onTextChange: { _, _ in },
             onActivePaneChange: { _ in }
         ))
@@ -81,9 +83,9 @@ struct EditorScrollPositionTests {
 
     @Test(
         "A long note opens at the very top of every pane",
-        arguments: [EditorSplit.single, .sideBySide, .stacked], [false, true]
+        arguments: [TestArrangement.single, .sideBySide, .stacked], [false, true]
     )
-    func opensAtTheTop(split: EditorSplit, wrapped: Bool) async throws {
+    func opensAtTheTop(split: TestArrangement, wrapped: Bool) async throws {
         let text = wrapped ? Self.paragraphs : Self.shortLines
         let (editor, window) = try await Self.showThroughSwiftUI(text: text, split: split)
         defer { window.close() }
@@ -106,9 +108,9 @@ struct EditorScrollPositionTests {
 
     @Test(
         "The same long note in two panes opens at the very top of both",
-        arguments: [EditorSplit.sideBySide, .stacked]
+        arguments: [TestArrangement.sideBySide, .stacked]
     )
-    func sameNoteOpensAtTheTop(split: EditorSplit) async throws {
+    func sameNoteOpensAtTheTop(split: TestArrangement) async throws {
         let (editor, window) = try await Self.showThroughSwiftUI(
             text: Self.paragraphs, split: split, sameNote: true
         )
@@ -127,9 +129,9 @@ struct EditorScrollPositionTests {
 
     @Test(
         "Another long note shown in a pane opens at the very top",
-        arguments: [EditorSplit.single, .sideBySide, .stacked]
+        arguments: [TestArrangement.single, .sideBySide, .stacked]
     )
-    func anotherNoteOpensAtTheTop(split: EditorSplit) {
+    func anotherNoteOpensAtTheTop(split: TestArrangement) {
         let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.shortLines, split: split)
         defer { window.close() }
 
@@ -153,9 +155,9 @@ struct EditorScrollPositionTests {
 
     @Test(
         "A long note at the top stays at the top when its text rewraps",
-        arguments: [EditorSplit.single, .sideBySide, .stacked]
+        arguments: [TestArrangement.single, .sideBySide, .stacked]
     )
-    func rewrappingKeepsTheTop(split: EditorSplit) {
+    func rewrappingKeepsTheTop(split: TestArrangement) {
         let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.paragraphs, split: split)
         defer { window.close() }
 
@@ -173,9 +175,9 @@ struct EditorScrollPositionTests {
 
     @Test(
         "A long note at the top stays at the top when the text size changes",
-        arguments: [EditorSplit.single, .sideBySide, .stacked]
+        arguments: [TestArrangement.single, .sideBySide, .stacked]
     )
-    func textSizeKeepsTheTop(split: EditorSplit) {
+    func textSizeKeepsTheTop(split: TestArrangement) {
         let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.paragraphs, split: split)
         defer { window.close() }
 
@@ -261,9 +263,9 @@ struct EditorScrollPositionTests {
 
     @Test(
         "A long note at the top stays at the top when a window resize ends",
-        arguments: [EditorSplit.single, .sideBySide, .stacked]
+        arguments: [TestArrangement.single, .sideBySide, .stacked]
     )
-    func endOfLiveResizeKeepsTheTop(split: EditorSplit) {
+    func endOfLiveResizeKeepsTheTop(split: TestArrangement) {
         let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.paragraphs, split: split)
         defer { window.close() }
         PaneEditorViewTests.finishTextLayout(in: editor)

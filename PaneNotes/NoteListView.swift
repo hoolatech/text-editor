@@ -17,7 +17,7 @@ struct NoteListView: View {
     var body: some View {
         let notes = store.visibleNotes
         // Reading the selection here makes sure the list follows when the person moves
-        // into the other pane, which changes nothing else in the list.
+        // into another pane, which changes nothing else in the list.
         let _ = store.selectedID
 
         List(selection: selection) {

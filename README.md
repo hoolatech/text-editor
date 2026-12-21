@@ -6,40 +6,49 @@ A simple, fully local, plain-text notes app for macOS, in the spirit of Notes.
 
 - [x] Sidebar of notes with new, delete and search
 - [x] Auto-save to local `.txt` files
-- [x] Two panes, each with a note of its own
+- [x] Panes that can be split again and again, each with a note of its own
 - [x] Text size, more keyboard shortcuts, an app icon and a build to share
 
-## Two panes
+## Panes
 
-The three pane buttons in the toolbar show one pane, two panes side by side, or two panes
-one above the other. A second pane opens on a new, empty note, ready to type in. The first
-pane stays exactly as it is.
+The editor starts as one pane. **Split Right** and **Split Down** in the toolbar split the
+pane you are working in. That pane keeps its note, and a new pane opens on its right or
+underneath it, on a new, empty note that is ready to type in. Any pane can be split again,
+either way, so you can have one tall pane on the left and three on the right, or whatever
+suits the notes you have open. The panes you are not splitting stay exactly as they are.
 
 Each pane shows a note of its own. The sidebar goes with the pane you are working in, which
 is the one you last clicked or typed in: its note is the one selected in the list, and
-clicking another note in the list shows that note in this pane. The other pane does not
+clicking another note in the list shows that note in this pane. The other panes do not
 change. ⌘N starts a new note in the pane you are working in. The date above that pane is
-a little darker than the date above the other one.
+a little darker than the dates above the others.
 
-To see two parts of one long note at once, pick the same note for both panes. They then
+To see two parts of one long note at once, pick the same note for two panes. They then
 share its text: typing in one appears in the other straight away, and each pane scrolls on
 its own.
 
-Going back to one pane keeps the pane you were working in. If that pane's note is still
-empty, the other pane is kept instead. Drag the divider to resize the panes. The panes and
-their notes are remembered for the next time the app opens.
+**Close Pane** in the toolbar closes the pane you are working in, and the pane or panes
+next to it take over its space. Its note stays in the list, unless there is nothing in it.
+**View > Close Other Panes** goes back to a single pane, the one you are working in.
 
-The same choices are in the **View** menu: **Split Side by Side** (⌘\) and
-**Split Top and Bottom** (⌥⌘\). Choosing the ticked one goes back to a single pane.
+Drag a divider to resize the panes on either side of it. A pane is only split while both
+halves would be at least 160 points wide, or 100 points high. For a smaller pane the Mac
+plays its alert sound instead. The panes and their notes are remembered for the next time
+the app opens. The dividers go back to the middle.
+
+The same commands are in the **View** menu, together with **Next Pane** and
+**Previous Pane**, which move the insertion point from pane to pane.
 
 ## Keyboard shortcuts
 
 | Shortcut | What it does |
 | --- | --- |
 | ⌘N | New note, in the pane you are working in |
-| ⌘\ | Split side by side, or back to one pane |
-| ⌥⌘\ | Split top and bottom, or back to one pane |
-| ⌥⌘→ | Move the insertion point to the other pane |
+| ⌘\ | Split the pane you are working in, with a new pane on its right |
+| ⌥⌘\ | Split the pane you are working in, with a new pane underneath |
+| ⇧⌘W | Close the pane you are working in |
+| ⌥⇧⌘W | Close the other panes |
+| ⌥⌘→ and ⌥⌘← | Move the insertion point to the next or the previous pane |
 | ⌘+ and ⌘- | Make the text bigger or smaller |
 | ⌘0 | Back to the default text size |
 | ⌘F | Find in the note. ⌘G and ⇧⌘G go to the next and previous match |
@@ -117,9 +126,10 @@ With Xcode installed this is the same as `swift test`. With only the Command Lin
 plain `swift test` cannot find the Testing framework, and the script points it there.
 
 The tests cover saving, loading and deleting notes against real files in a temporary
-folder, the behaviour of the notes list, which note each pane shows and how that is
-remembered between launches, and the editor's panes (a note in each, the same note in
-both, scrolling, undo, text size, moving between panes, and where a pane is scrolled to
+folder, the behaviour of the notes list, how panes are split and closed, which note each
+pane shows and how all of that is remembered between launches, and the editor's panes (a
+note in each, the same note in several, panes split several times over, scrolling, undo,
+text size, moving between panes, dragging the dividers, and where a pane is scrolled to
 after it is opened or resized), laid out in a window that is never shown. Two more check
 that the icon's image files match the list in their folder. No test reads or writes your
 own notes or the app's preferences.

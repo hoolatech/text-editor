@@ -1,22 +1,13 @@
+import AppKit
 import SwiftUI
 
 @main
 struct PaneNotesApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    /// The arrangement of panes, as the store last saved it. The menus read it from here,
-    /// and change it through the store, which gives a new pane its note.
-    @AppStorage(EditorSplit.storageKey) private var split = EditorSplit.single
+    /// The number of panes, as the store last saved it. The menus read it from here, to
+    /// know whether there is a pane to close or to move to.
+    @AppStorage(NoteStore.paneCountKey) private var paneCount = 1
     @AppStorage(EditorTextSize.storageKey) private var textSize = EditorTextSize.standard
-
-    /// A menu checkmark for one way of splitting. Choosing the ticked one goes back to one pane.
-    private func isSplit(_ mode: EditorSplit) -> Binding<Bool> {
-        Binding(
-            get: { split == mode },
-            set: { isOn in
-                appDelegate.store.setSplit(isOn ? mode : .single)
-            }
-        )
-    }
 
     var body: some Scene {
         Window("PaneNotes", id: "main") {
@@ -56,38 +47,80 @@ struct PaneNotesApp: App {
             SidebarCommands()
 
             CommandGroup(before: .sidebar) {
-                Toggle("Split Side by Side", isOn: isSplit(.sideBySide))
+                // The panes.
+                Group {
+                    Button("Split Right") {
+                        appDelegate.store.splitActivePaneOrBeep(.sideBySide)
+                    }
                     .keyboardShortcut("\\", modifiers: .command)
-                Toggle("Split Top and Bottom", isOn: isSplit(.stacked))
+
+                    Button("Split Down") {
+                        appDelegate.store.splitActivePaneOrBeep(.stacked)
+                    }
                     .keyboardShortcut("\\", modifiers: [.command, .option])
-                Button("Switch to Other Pane") {
-                    appDelegate.store.switchPane()
+
+                    Button("Close Pane") {
+                        appDelegate.store.closeActivePane()
+                    }
+                    .keyboardShortcut("w", modifiers: [.command, .shift])
+                    .disabled(paneCount < 2)
+
+                    Button("Close Other Panes") {
+                        appDelegate.store.closeOtherPanes()
+                    }
+                    .keyboardShortcut("w", modifiers: [.command, .option, .shift])
+                    .disabled(paneCount < 2)
+
+                    Divider()
+
+                    Button("Next Pane") {
+                        appDelegate.store.activateNextPane()
+                    }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                    .disabled(paneCount < 2)
+
+                    Button("Previous Pane") {
+                        appDelegate.store.activatePreviousPane()
+                    }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                    .disabled(paneCount < 2)
+
+                    Divider()
                 }
-                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-                .disabled(split == .single)
 
-                Divider()
+                // The size of the text.
+                Group {
+                    Button("Make Text Bigger") {
+                        textSize = EditorTextSize.bigger(than: textSize)
+                    }
+                    .keyboardShortcut("+", modifiers: .command)
+                    .disabled(textSize >= EditorTextSize.largest)
 
-                Button("Make Text Bigger") {
-                    textSize = EditorTextSize.bigger(than: textSize)
+                    Button("Make Text Smaller") {
+                        textSize = EditorTextSize.smaller(than: textSize)
+                    }
+                    .keyboardShortcut("-", modifiers: .command)
+                    .disabled(textSize <= EditorTextSize.smallest)
+
+                    Button("Default Text Size") {
+                        textSize = EditorTextSize.standard
+                    }
+                    .keyboardShortcut("0", modifiers: .command)
+                    .disabled(textSize == EditorTextSize.standard)
+
+                    Divider()
                 }
-                .keyboardShortcut("+", modifiers: .command)
-                .disabled(textSize >= EditorTextSize.largest)
-
-                Button("Make Text Smaller") {
-                    textSize = EditorTextSize.smaller(than: textSize)
-                }
-                .keyboardShortcut("-", modifiers: .command)
-                .disabled(textSize <= EditorTextSize.smallest)
-
-                Button("Default Text Size") {
-                    textSize = EditorTextSize.standard
-                }
-                .keyboardShortcut("0", modifiers: .command)
-                .disabled(textSize == EditorTextSize.standard)
-
-                Divider()
             }
+        }
+    }
+}
+
+extension NoteStore {
+    /// Splits the pane the person is working in, for the menus and the toolbar. When that
+    /// pane is too small to split, the Mac's alert sound says so.
+    func splitActivePaneOrBeep(_ direction: SplitDirection) {
+        if !splitActivePane(direction) {
+            NSSound.beep()
         }
     }
 }

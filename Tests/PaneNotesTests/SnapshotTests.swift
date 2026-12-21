@@ -78,7 +78,7 @@ struct SnapshotTests {
     @Test("The editor split side by side and top and bottom, in light and dark")
     func editorPanes() throws {
         let appearances: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
-        let splits: [(String, EditorSplit)] = [
+        let splits: [(String, TestArrangement)] = [
             ("single", .single), ("side-by-side", .sideBySide), ("top-and-bottom", .stacked),
         ]
         for (appearanceName, appearance) in appearances {
@@ -152,16 +152,53 @@ struct SnapshotTests {
         try await Self.writeWindowPictures(of: Self.sampleStore(), named: "window")
     }
 
-    @Test("The whole window with a note in each of two panes")
-    func wholeWindowWithTwoPanes() async throws {
+    @Test("The whole window with a note in each of two panes, and then in three")
+    func wholeWindowWithSeveralPanes() async throws {
         let store = Self.sampleStore()
         // The new pane opens empty. Then the shopping list is picked for it from the sidebar.
-        store.setSplit(.sideBySide)
+        store.splitActivePane(.sideBySide)
         try await Self.writeWindowPictures(of: store, named: "window-new-pane")
 
         let shoppingList = try #require(store.notes.first(where: { $0.text == Self.shoppingList }))
         store.select(shoppingList.id)
         try await Self.writeWindowPictures(of: store, named: "window-two-notes")
+
+        // The pane on the right is split again, and the new pane underneath gets a third note.
+        // The window that could say whether the pane has room for that has closed.
+        store.roomToSplit = nil
+        #expect(store.splitActivePane(.stacked))
+        let ideas = try #require(store.notes.first(where: { $0.text.hasPrefix("Ideas") }))
+        store.select(ideas.id)
+        try await Self.writeWindowPictures(of: store, named: "window-three-notes")
+    }
+
+    @Test("The editor with panes split again and again, in light and dark")
+    func nestedPanes() throws {
+        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.sampleText, appearance: appearance)
+            defer { window.close() }
+
+            // The first pane, with two panes one above the other on its right, and the
+            // lower of those split side by side again.
+            let panes = (0..<4).map { _ in Pane(noteID: UUID()) }
+            let texts = [Self.sampleText, Self.shoppingList, "Ideas\nA plain-text notes app with split panes", ""]
+            var contents: [Pane.ID: PaneContent] = [:]
+            for (index, pane) in panes.enumerated() {
+                contents[pane.id] = PaneContent(
+                    noteID: pane.noteID ?? UUID(), text: texts[index], caption: "Pane \(index + 1)"
+                )
+            }
+            let lower = PaneSplit(direction: .sideBySide, first: .pane(panes[2]), second: .pane(panes[3]))
+            let right = PaneSplit(direction: .stacked, first: .pane(panes[1]), second: .split(lower))
+            let layout = PaneLayout.split(
+                PaneSplit(direction: .sideBySide, first: .pane(panes[0]), second: .split(right))
+            )
+            editor.show(layout, contents: contents, activePane: panes[3].id)
+            editor.layoutSubtreeIfNeeded()
+            PaneEditorViewTests.finishTextLayout(in: editor)
+            #expect(editor.panes.count == 4)
+            try Snapshots.write(editor, named: "editor-nested-\(name)")
+        }
     }
 
     /// Draws the app's window for `store` into `<name>-content.png` and `<name>-with-toolbar.png`.
