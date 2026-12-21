@@ -292,8 +292,11 @@ struct EditorScrollPositionTests {
         pane.textView.scroll(NSPoint(x: 0, y: 2500))
         #expect(Self.offsets(editor)[0] == 2500)
 
-        // Ask for the start of the note, as AppKit does to show an insertion point there.
-        pane.textView.scrollRangeToVisible(NSRange(location: 0, length: 0))
+        // Ask for a piece of the first line and nothing above it. (Asking for the start of the
+        // note with scrollRangeToVisible would prove nothing: AppKit shows the margin for that.)
+        let margin = pane.textView.textContainerOrigin.y
+        #expect(margin > 0)
+        pane.textView.scrollToVisible(NSRect(x: 8, y: margin, width: 20, height: 17))
         #expect(Self.offsets(editor)[0] == 0, "scrolled to \(Self.offsets(editor)[0])")
     }
 
