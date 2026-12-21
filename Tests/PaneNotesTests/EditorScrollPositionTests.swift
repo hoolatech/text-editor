@@ -8,7 +8,8 @@ import Testing
 /// When a text view changes size, AppKit scrolls it to keep a page of text in view, and
 /// measures that page from the first line of text, not from the inset above it. That used to
 /// leave a long note scrolled down by the text view's top inset: when a note was opened in two
-/// panes, whenever the text rewrapped, and when the window was put together as the app started.
+/// panes, whenever the text rewrapped, and whenever a resize of the window ended. The app
+/// starting counts as a resize too, because its window goes back to the size it had.
 ///
 /// In these tests a split shows two long notes, one in each pane, unless a test says that
 /// both panes show the same note.
@@ -240,8 +241,7 @@ struct EditorScrollPositionTests {
         PaneEditorViewTests.finishTextLayout(in: editor)
         #expect(Self.offsets(editor) == [0, 0])
 
-        // The inset arrives while the pane is at the top, as it does while the app's window
-        // is put together, and the text rewraps under it.
+        // The inset arrives while the pane is at the top, and the text rewraps under it.
         for pane in editor.panes {
             pane.scrollView.automaticallyAdjustsContentInsets = false
             pane.scrollView.contentInsets.top = 16
@@ -257,5 +257,65 @@ struct EditorScrollPositionTests {
         editor.layoutSubtreeIfNeeded()
         let offsets = Self.offsets(editor)
         #expect(offsets == [0, 0], "scrolled to \(offsets)")
+    }
+
+    @Test(
+        "A long note at the top stays at the top when a window resize ends",
+        arguments: [EditorSplit.single, .sideBySide, .stacked]
+    )
+    func endOfLiveResizeKeepsTheTop(split: EditorSplit) {
+        let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.paragraphs, split: split)
+        defer { window.close() }
+        PaneEditorViewTests.finishTextLayout(in: editor)
+
+        // AppKit does this when the person lets go of the window's edge, and also at launch,
+        // when it puts the window back to the size it had.
+        for pane in editor.panes {
+            pane.textView.viewWillStartLiveResize()
+        }
+        window.setContentSize(NSSize(width: 1100, height: 700))
+        editor.layoutSubtreeIfNeeded()
+        for pane in editor.panes {
+            pane.textView.viewDidEndLiveResize()
+        }
+        let offsets = Self.offsets(editor)
+        #expect(offsets.allSatisfy { $0 == 0 }, "scrolled to \(offsets)")
+    }
+
+    @Test("Showing the first line of a long note shows the margin above it too")
+    func firstLineComesWithItsMargin() {
+        let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.paragraphs, split: .sideBySide)
+        defer { window.close() }
+        PaneEditorViewTests.finishTextLayout(in: editor)
+
+        let pane = editor.panes[0]
+        pane.textView.scroll(NSPoint(x: 0, y: 2500))
+        #expect(Self.offsets(editor)[0] == 2500)
+
+        // Ask for the start of the note, as AppKit does to show an insertion point there.
+        pane.textView.scrollRangeToVisible(NSRange(location: 0, length: 0))
+        #expect(Self.offsets(editor)[0] == 0, "scrolled to \(Self.offsets(editor)[0])")
+    }
+
+    @Test("A pane down a long note stays there when asked to show the whole note")
+    func showingTheWholeNoteKeepsAScrolledPane() {
+        let (editor, window) = PaneEditorViewTests.makeEditor(text: Self.paragraphs, split: .sideBySide)
+        defer { window.close() }
+        PaneEditorViewTests.finishTextLayout(in: editor)
+
+        let pane = editor.panes[0]
+        pane.textView.scroll(NSPoint(x: 0, y: 2500))
+        #expect(Self.offsets(editor)[0] == 2500)
+
+        // All the text, from the first line to the last: far more than a page, and the pane
+        // already shows a part of it.
+        let margin = pane.textView.textContainerOrigin.y
+        let wholeNote = NSRect(
+            x: 0, y: margin, width: 100, height: pane.textView.frame.height - 2 * margin
+        )
+        #expect(margin > 0)
+        #expect(wholeNote.maxY > 2500 + pane.scrollView.contentSize.height)
+        pane.textView.scrollToVisible(wholeNote)
+        #expect(Self.offsets(editor)[0] == 2500, "scrolled to \(Self.offsets(editor)[0])")
     }
 }

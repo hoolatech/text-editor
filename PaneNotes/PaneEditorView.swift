@@ -598,6 +598,31 @@ final class PaneView: NSView {
 final class PaneTextView: NSTextView {
     var onBecomeFirstResponder: (() -> Void)?
 
+    /// Showing the first line shows the margin above it too.
+    ///
+    /// AppKit asks for lines of text to be scrolled into view, and leaves the margin above
+    /// the first line out of what it asks for. When a resize of the window ends, it asks for
+    /// a page of text that starts at the first line. That left a long note scrolled down by
+    /// the margin after the window was resized, and at launch, when the window goes back to
+    /// the size it had.
+    @discardableResult
+    override func scrollToVisible(_ rect: NSRect) -> Bool {
+        let margin = textContainerOrigin.y
+        guard rect.minY > 0, rect.minY <= margin else { return super.scrollToVisible(rect) }
+
+        // Start at the very top, above the margin.
+        var widened = NSRect(x: rect.minX, y: 0, width: rect.width, height: rect.maxY)
+
+        // A request that fitted in the pane has to fit still, so that a page from the first
+        // line becomes the first page. A request for more than a page keeps its height: the
+        // pane cannot show all of it anyway, and a pane that is somewhere inside it stays
+        // where it is.
+        if let pageHeight = enclosingScrollView?.contentView.bounds.height, rect.height <= pageHeight {
+            widened.size.height = min(widened.height, pageHeight)
+        }
+        return super.scrollToVisible(widened)
+    }
+
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
         if became {
@@ -631,9 +656,9 @@ final class PaneScrollView: NSScrollView {
 
     /// True when the pane shows the very start of the text.
     ///
-    /// This does not ask for a content inset above the text to be in view as well. AppKit
-    /// gives a pane a top inset for a moment while the window is put together, and a pane
-    /// that shows the start of its text just then still counts as being at the top.
+    /// This does not ask for a content inset above the text to be in view as well. AppKit can
+    /// give a scroll view a top inset and take it away again, and a pane that shows the start
+    /// of its text in between still counts as being at the top.
     var isAtTop: Bool {
         contentView.bounds.origin.y <= 0
     }
@@ -650,7 +675,9 @@ final class PaneScrollView: NSScrollView {
         // When a pane changes size, AppKit scrolls the text view to keep a page of text in
         // view, and measures that page from the first line of text, not from the inset above
         // it. For a pane at the very top, that leaves the pane scrolled down by the text
-        // view's top inset. So a pane that was at the very top stays there.
+        // view's top inset. So a pane that was at the very top stays there. The text view
+        // widens such a request as well (see PaneTextView.scrollToVisible), and this covers
+        // what that cannot, such as a pane whose scroll view has a content inset.
         let wasAtTop = isAtTop
         super.tile()
         fitTextView()
