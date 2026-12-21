@@ -11,8 +11,8 @@ protocol ArrangementMemory: AnyObject {
 
 extension UserDefaults: ArrangementMemory {}
 
-/// Holds every note, what each pane of the editor shows and the search text, and keeps
-/// the notes saved.
+/// Holds every note, how the editor's panes are arranged, what each pane shows and the
+/// search text, and keeps the notes saved.
 @MainActor
 @Observable
 final class NoteStore {
@@ -24,16 +24,17 @@ final class NoteStore {
 
     private(set) var notes: [Note]
 
-    /// How the editor is arranged: one pane, or two side by side or stacked.
-    private(set) var split: EditorSplit
-
-    /// The note each pane shows: one entry for a single pane, two for a split.
-    /// A single pane can show no note. In a split, every pane shows one.
-    private(set) var paneNoteIDs: [Note.ID?]
+    /// How the editor's panes are arranged, and the note each one shows. A pane that is
+    /// alone can show no note. With more than one pane, every pane shows one.
+    private(set) var paneLayout: PaneLayout
 
     /// The pane the person is working in. The sidebar's selection is this pane's note,
-    /// and that is the note the commands act on.
-    private(set) var activePane: Int
+    /// and that is the note and the pane the commands act on.
+    private(set) var activePaneID: Pane.ID
+
+    /// Says whether a pane has room to be split in two. Whoever shows the panes sets this,
+    /// because only they know how big each pane is. With nobody to ask, there is room.
+    @ObservationIgnored var roomToSplit: ((Pane.ID, SplitDirection) -> Bool)?
 
     var searchText = ""
     var storageProblem: StorageProblem?
@@ -43,13 +44,19 @@ final class NoteStore {
 
     /// Asks for the insertion point to go into the pane the person is working in.
     private(set) var editorFocusRequests = 0
-    /// Asks for the insertion point to move to the editor's other pane.
-    private(set) var paneSwitchRequests = 0
     /// Asks for the insertion point to go into the search field.
     private(set) var searchFocusRequests = 0
 
-    /// The key each pane's note is remembered under between launches.
-    static let paneNotesKey = "editorPaneNotes"
+    /// The key the arrangement of panes, with each pane's note, is remembered under
+    /// between launches.
+    static let layoutKey = "editorLayout"
+    /// The key the number of panes is kept under. The menus read it, to know whether
+    /// there is a pane to close or to move to.
+    static let paneCountKey = "editorPaneCount"
+    /// The keys version 0.2 used: one split at most, and the note in each of its panes.
+    /// They are read when there is nothing newer, and never written.
+    static let earlierSplitKey = "editorSplit"
+    static let earlierPaneNotesKey = "editorPaneNotes"
 
     private let storage: NoteFileStorage?
     private let defaults: ArrangementMemory?
@@ -64,9 +71,9 @@ final class NoteStore {
         self.defaults = nil
         self.saveDelay = .zero
         self.notes = notes
-        self.split = .single
-        self.paneNoteIDs = [Self.mostRecent(in: notes)?.id]
-        self.activePane = 0
+        let pane = Pane(noteID: Self.mostRecent(in: notes)?.id)
+        self.paneLayout = .pane(pane)
+        self.activePaneID = pane.id
     }
 
     /// A store that loads its notes from `storage` and saves every change back to it.
@@ -96,16 +103,17 @@ final class NoteStore {
             )
         }
 
-        let arrangement = Self.rememberedArrangement(in: defaults, notes: loaded)
+        let layout = Self.rememberedLayout(in: defaults, notes: loaded)
         self.storage = storage
         self.defaults = defaults
         self.saveDelay = saveDelay
         self.notes = loaded
-        self.split = arrangement.split
-        self.paneNoteIDs = arrangement.paneNoteIDs
-        self.activePane = 0
+        self.paneLayout = layout
+        // The person starts in the first pane.
+        self.activePaneID = layout.panes[0].id
         self.storageProblem = problem
         fillEmptyPanes()
+        rememberLayout()
     }
 
     // MARK: Reading
@@ -126,16 +134,31 @@ final class NoteStore {
         notes.first { $0.id == id }
     }
 
-    /// The note in the pane the person is working in, which is the one selected in the sidebar.
-    var selectedID: Note.ID? {
-        paneNoteIDs[activePane]
+    /// The panes in reading order: left before right, and top before bottom.
+    var panes: [Pane] {
+        paneLayout.panes
     }
 
-    /// The notes the panes show, in the order of the panes. A pane with no note is left out.
+    /// The note each pane shows, in reading order.
+    var paneNoteIDs: [Note.ID?] {
+        panes.map(\.noteID)
+    }
+
+    /// The note in the pane the person is working in, which is the one selected in the sidebar.
+    var selectedID: Note.ID? {
+        paneLayout.pane(id: activePaneID)?.noteID
+    }
+
+    /// The notes the panes show, in reading order. A pane with no note is left out.
     var paneNotes: [Note] {
         paneNoteIDs.compactMap { id in
             id.flatMap { note(id: $0) }
         }
+    }
+
+    /// True when there is more than one pane, so that one can be closed.
+    var hasSeveralPanes: Bool {
+        panes.count > 1
     }
 
     /// True while some edits have not reached the disk yet.
@@ -148,25 +171,26 @@ final class NoteStore {
     /// Shows a note in the pane the person is working in. Moving to a note drops any note
     /// that was left with nothing in it and that no pane shows, as Notes does.
     ///
-    /// Selecting nothing empties a single pane. In a split it changes nothing, because
-    /// every pane of a split shows a note.
+    /// Selecting nothing empties a pane that is alone. With more than one pane it changes
+    /// nothing, because each of them shows a note.
     func select(_ id: Note.ID?) {
         guard let id else {
-            if split == .single {
-                paneNoteIDs[0] = nil
-                rememberPaneNotes()
+            if !hasSeveralPanes {
+                paneLayout = paneLayout.showing(nil, inPane: activePaneID)
+                rememberLayout()
             }
             return
         }
         guard notes.contains(where: { $0.id == id }) else { return }
-        paneNoteIDs[activePane] = id
+        paneLayout = paneLayout.showing(id, inPane: activePaneID)
         discardEmptyNotes()
-        rememberPaneNotes()
+        rememberLayout()
     }
 
     /// Drops every note that has nothing in it and that no pane shows.
     private func discardEmptyNotes() {
-        let discarded = notes.filter { $0.text.isEmpty && !paneNoteIDs.contains($0.id) }.map(\.id)
+        let shown = paneNoteIDs
+        let discarded = notes.filter { $0.text.isEmpty && !shown.contains($0.id) }.map(\.id)
         guard !discarded.isEmpty else { return }
         notes.removeAll { discarded.contains($0.id) }
         if storage != nil {
@@ -178,99 +202,141 @@ final class NoteStore {
 
     // MARK: Panes
 
-    /// Shows the editor as one pane, or as two side by side or stacked.
+    /// Splits the pane the person is working in, side by side or one above the other.
     ///
-    /// A second pane opens on a new, empty note, and the person carries on in it. Going
-    /// back to one pane keeps the pane they were working in, unless that pane has nothing
-    /// in it and the other one has.
-    func setSplit(_ newSplit: EditorSplit) {
-        guard newSplit != split else { return }
-        let hadTwoPanes = split != .single
-        split = newSplit
-        defaults?.set(newSplit.rawValue, forKey: EditorSplit.storageKey)
+    /// The pane keeps its note and becomes the first half. The second half is a new pane on
+    /// a new, empty note, and the person carries on in it. Either half can be split again.
+    /// - Returns: False when the pane is too small to be split, and nothing has changed.
+    @discardableResult
+    func splitActivePane(_ direction: SplitDirection) -> Bool {
+        guard roomToSplit?(activePaneID, direction) ?? true else { return false }
 
-        if newSplit == .single {
-            let other = 1 - activePane
-            let keepsOther = isEmpty(pane: activePane) && !isEmpty(pane: other)
-            let kept = paneNoteIDs[keepsOther ? other : activePane]
-            paneNoteIDs = [kept]
-            activePane = 0
-            discardEmptyNotes()
-        } else if !hadTwoPanes {
-            let first = paneNoteIDs[0]
-            paneNoteIDs = [first, nil]
-            fillEmptyPanes()
-            activePane = 1
-            focusEditor()
+        let blank = Note()
+        notes.append(blank)
+        let newPane = Pane(noteID: blank.id)
+        paneLayout = paneLayout.splitting(activePaneID, direction, adding: newPane)
+        // A pane that was alone may have had no note. Now that it has company, it gets one.
+        fillEmptyPanes()
+        activePaneID = newPane.id
+        focusEditor()
+        rememberLayout()
+        return true
+    }
+
+    /// Closes the pane the person is working in. The other half of its split takes over the
+    /// space, and the person carries on in the pane next to where the closed one was.
+    /// The last pane cannot be closed.
+    func closeActivePane() {
+        closePane(activePaneID)
+    }
+
+    /// Closes a pane. Its note stays in the list, unless there is nothing in it and no
+    /// other pane shows it.
+    func closePane(_ id: Pane.ID) {
+        guard let (remaining, neighbour) = paneLayout.removing(id) else { return }
+        paneLayout = remaining
+        if activePaneID == id {
+            activePaneID = neighbour
         }
-        rememberPaneNotes()
+        discardEmptyNotes()
+        focusEditor()
+        rememberLayout()
+    }
+
+    /// Goes back to one pane: the one the person is working in.
+    func closeOtherPanes() {
+        guard hasSeveralPanes, let kept = paneLayout.pane(id: activePaneID) else { return }
+        paneLayout = .pane(kept)
+        discardEmptyNotes()
+        focusEditor()
+        rememberLayout()
     }
 
     /// Notes that the person has moved into a pane, by clicking in it or from the keyboard.
-    func activatePane(_ pane: Int) {
-        guard paneNoteIDs.indices.contains(pane), pane != activePane else { return }
-        activePane = pane
+    func activatePane(_ id: Pane.ID) {
+        guard id != activePaneID, paneLayout.pane(id: id) != nil else { return }
+        activePaneID = id
     }
 
-    /// True when a pane shows no note, or a note with nothing in it.
-    private func isEmpty(pane: Int) -> Bool {
-        guard let id = paneNoteIDs[pane], let shown = note(id: id) else { return true }
-        return shown.text.isEmpty
+    /// Moves the person to the next pane in reading order, and from the last pane back to
+    /// the first. With one pane, the insertion point goes into it.
+    func activateNextPane() {
+        stepActivePane(by: 1)
     }
 
-    /// In a split every pane shows a note, so a pane with nothing to show gets a new, empty one.
+    /// Moves the person to the pane before this one, and from the first pane to the last.
+    func activatePreviousPane() {
+        stepActivePane(by: -1)
+    }
+
+    private func stepActivePane(by step: Int) {
+        let all = panes
+        guard let index = all.firstIndex(where: { $0.id == activePaneID }) else { return }
+        activePaneID = all[(index + step + all.count) % all.count].id
+        focusEditor()
+    }
+
+    /// With more than one pane every pane shows a note, so a pane with nothing to show gets
+    /// a new, empty one.
     private func fillEmptyPanes() {
-        guard paneNoteIDs.count > 1 else { return }
-        for pane in paneNoteIDs.indices where paneNoteIDs[pane] == nil {
+        let all = panes
+        guard all.count > 1 else { return }
+        for pane in all where pane.noteID == nil {
             let blank = Note()
             notes.append(blank)
-            paneNoteIDs[pane] = blank.id
+            paneLayout = paneLayout.showing(blank.id, inPane: pane.id)
         }
     }
 
-    /// Remembers what each pane shows, for the next launch.
-    private func rememberPaneNotes() {
-        defaults?.set(paneNoteIDs.map { $0?.uuidString ?? "" }, forKey: Self.paneNotesKey)
+    /// Remembers the arrangement of panes and what each one shows, for the next launch.
+    private func rememberLayout() {
+        guard let defaults else { return }
+        defaults.set(paneLayout.saved, forKey: Self.layoutKey)
+        defaults.set(panes.count, forKey: Self.paneCountKey)
     }
 
     /// The arrangement of panes the app was left in, as far as it still makes sense.
-    private static func rememberedArrangement(
-        in defaults: ArrangementMemory?,
-        notes: [Note]
-    ) -> (split: EditorSplit, paneNoteIDs: [Note.ID?]) {
-        let rememberedSplit = defaults?.string(forKey: EditorSplit.storageKey) ?? ""
-        let split = EditorSplit(rawValue: rememberedSplit) ?? .single
-        let paneCount = split == .single ? 1 : 2
+    private static func rememberedLayout(in defaults: ArrangementMemory?, notes: [Note]) -> PaneLayout {
+        var layout = savedLayout(in: defaults) ?? .pane(Pane())
 
         // A pane only gets its note back if the note still exists.
-        let remembered = defaults?.stringArray(forKey: paneNotesKey) ?? []
-        var paneNoteIDs: [Note.ID?] = []
-        for pane in 0..<paneCount {
-            var id: Note.ID?
-            if pane < remembered.count, let rememberedID = UUID(uuidString: remembered[pane]),
-               notes.contains(where: { $0.id == rememberedID }) {
-                id = rememberedID
+        for pane in layout.panes {
+            if let id = pane.noteID, !notes.contains(where: { $0.id == id }) {
+                layout = layout.showing(nil, inPane: pane.id)
             }
-            paneNoteIDs.append(id)
         }
 
         // Otherwise the first pane shows the most recently edited note that no pane shows.
-        // A second pane with nothing to show is filled with a new, empty note afterwards.
-        if paneNoteIDs[0] == nil {
-            let shown = paneNoteIDs.compactMap { $0 }
-            paneNoteIDs[0] = mostRecent(in: notes.filter { !shown.contains($0.id) })?.id
+        // Any other pane with nothing to show is filled with a new, empty note afterwards.
+        let panes = layout.panes
+        if let first = panes.first, first.noteID == nil {
+            let shown = panes.compactMap(\.noteID)
+            let fallback = mostRecent(in: notes.filter { !shown.contains($0.id) })
+            layout = layout.showing(fallback?.id, inPane: first.id)
         }
-        return (split, paneNoteIDs)
+        return layout
+    }
+
+    /// The arrangement as it was written down, before checking it against the notes.
+    private static func savedLayout(in defaults: ArrangementMemory?) -> PaneLayout? {
+        guard let defaults else { return nil }
+        if let saved = defaults.string(forKey: layoutKey), let layout = PaneLayout(saved: saved) {
+            return layout
+        }
+
+        // What version 0.2 remembered: one pane, or two, and the note in each.
+        let noteIDs = (defaults.stringArray(forKey: earlierPaneNotesKey) ?? []).map { UUID(uuidString: $0) }
+        let first = Pane(noteID: noteIDs.first ?? nil)
+        let earlierSplit = defaults.string(forKey: earlierSplitKey) ?? ""
+        guard let direction = SplitDirection(rawValue: earlierSplit) else { return .pane(first) }
+        let second = Pane(noteID: noteIDs.count > 1 ? noteIDs[1] : nil)
+        return .split(PaneSplit(direction: direction, first: .pane(first), second: .pane(second)))
     }
 
     // MARK: Requests from the menus
 
     func focusEditor() {
         editorFocusRequests += 1
-    }
-
-    func switchPane() {
-        paneSwitchRequests += 1
     }
 
     func focusSearch() {
@@ -290,9 +356,9 @@ final class NoteStore {
         }
         let created = Note()
         notes.append(created)
-        paneNoteIDs[activePane] = created.id
+        paneLayout = paneLayout.showing(created.id, inPane: activePaneID)
         discardEmptyNotes()
-        rememberPaneNotes()
+        rememberLayout()
         return created
     }
 
@@ -311,17 +377,19 @@ final class NoteStore {
     func deleteNote(id: Note.ID) {
         guard notes.contains(where: { $0.id == id }) else { return }
 
-        // The pane the person is working in gets first pick of what to show instead.
+        // The pane the person is working in gets first pick of what to show instead, and
+        // then the others in reading order.
         let visible = visibleNotes
-        let panes = [activePane] + paneNoteIDs.indices.filter { $0 != activePane }
-        for pane in panes where paneNoteIDs[pane] == id {
-            let replacement = neighbour(of: id, in: visible, forPane: pane)
-            paneNoteIDs[pane] = replacement
+        let showing = panes.filter { $0.noteID == id }
+        let inOrder = showing.filter { $0.id == activePaneID } + showing.filter { $0.id != activePaneID }
+        for pane in inOrder {
+            let replacement = neighbour(of: id, in: visible, forPane: pane.id)
+            paneLayout = paneLayout.showing(replacement, inPane: pane.id)
         }
         notes.removeAll { $0.id == id }
         unsavedIDs.remove(id)
         fillEmptyPanes()
-        rememberPaneNotes()
+        rememberLayout()
 
         do {
             try storage?.delete(id: id)
@@ -336,9 +404,9 @@ final class NoteStore {
     /// The note a pane moves to when its note is deleted: the one that takes the deleted
     /// note's place in the list. Notes that another pane shows are passed over, so the
     /// panes do not end up on the same note.
-    private func neighbour(of id: Note.ID, in visible: [Note], forPane pane: Int) -> Note.ID? {
+    private func neighbour(of id: Note.ID, in visible: [Note], forPane pane: Pane.ID) -> Note.ID? {
         guard let index = visible.firstIndex(where: { $0.id == id }) else { return nil }
-        let shownElsewhere = paneNoteIDs.indices.filter { $0 != pane }.compactMap { paneNoteIDs[$0] }
+        let shownElsewhere = panes.filter { $0.id != pane }.compactMap(\.noteID)
         func isCandidate(_ note: Note) -> Bool {
             note.id != id && !shownElsewhere.contains(note.id)
         }
@@ -416,7 +484,7 @@ final class NoteStore {
         • The first line of a note becomes its title.
         • Notes save on their own as you type.
         • Use the search field in the sidebar to find a note.
-        • Use the pane buttons in the toolbar, or press ⌘\\, to open a second pane and work on two notes at once.
+        • Use the split buttons in the toolbar, or press ⌘\\, to split the pane you are in and work on several notes at once.
         • Press ⌘+ or ⌘- to make the text bigger or smaller.
         • Select a note and press Delete, or use the trash button, to remove it. Deleted notes go to the Trash.
         """

@@ -3,15 +3,6 @@ import SwiftUI
 struct ContentView: View {
     @Environment(NoteStore.self) private var store
 
-    /// The arrangement of panes, for the toolbar. Changing it goes through the store, which
-    /// gives a new pane its note.
-    private var split: Binding<EditorSplit> {
-        Binding(
-            get: { store.split },
-            set: { store.setSplit($0) }
-        )
-    }
-
     private var isShowingStorageProblem: Binding<Bool> {
         Binding(
             get: { store.storageProblem != nil },
@@ -27,7 +18,7 @@ struct ContentView: View {
         @Bindable var bindableStore = store
         // Reading the arrangement here makes sure the toolbar follows a change made from
         // the View menu.
-        let _ = store.split
+        let _ = store.paneLayout
 
         NavigationSplitView {
             NoteListView()
@@ -46,20 +37,28 @@ struct ContentView: View {
         .searchable(text: $bindableStore.searchText, placement: .sidebar, prompt: "Search")
         .modifier(SearchFieldFocus(requests: store.searchFocusRequests))
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Picker("Panes", selection: split) {
-                    Image(systemName: "rectangle")
-                        .accessibilityLabel("One Pane")
-                        .tag(EditorSplit.single)
-                    Image(systemName: "rectangle.split.2x1")
-                        .accessibilityLabel("Split Side by Side")
-                        .tag(EditorSplit.sideBySide)
-                    Image(systemName: "rectangle.split.1x2")
-                        .accessibilityLabel("Split Top and Bottom")
-                        .tag(EditorSplit.stacked)
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    store.splitActivePaneOrBeep(.sideBySide)
+                } label: {
+                    Label("Split Right", systemImage: "rectangle.split.2x1")
                 }
-                .pickerStyle(.segmented)
-                .help("Show one pane, or two panes with a note in each")
+                .help("Split the pane you are working in, with a new pane on its right (⌘\\)")
+
+                Button {
+                    store.splitActivePaneOrBeep(.stacked)
+                } label: {
+                    Label("Split Down", systemImage: "rectangle.split.1x2")
+                }
+                .help("Split the pane you are working in, with a new pane underneath (⌥⌘\\)")
+
+                Button {
+                    store.closeActivePane()
+                } label: {
+                    Label("Close Pane", systemImage: "xmark.rectangle")
+                }
+                .help("Close the pane you are working in (⇧⌘W)")
+                .disabled(!store.hasSeveralPanes)
             }
 
             ToolbarItemGroup(placement: .primaryAction) {

@@ -2,7 +2,8 @@ import AppKit
 import Testing
 @testable import PaneNotes
 
-/// The editor's panes themselves, laid out in a window that is never shown.
+/// The editor's panes themselves, one pane or two, laid out in a window that is never shown.
+/// The tests for panes that are split more than once are in `NestedPaneTests`.
 @MainActor
 @Suite("Editor panes")
 struct PaneEditorViewTests {
@@ -23,7 +24,7 @@ struct PaneEditorViewTests {
     /// With `sameNote`, the second pane shows the first pane's note instead.
     static func contents(
         _ text: String,
-        split: EditorSplit = .single,
+        split: TestArrangement = .single,
         secondText: String? = nil,
         sameNote: Bool = false
     ) -> [PaneContent] {
@@ -40,7 +41,7 @@ struct PaneEditorViewTests {
     /// Keep hold of the window for as long as the editor is in use.
     static func makeEditor(
         text: String = "",
-        split: EditorSplit = .single,
+        split: TestArrangement = .single,
         secondText: String? = nil,
         sameNote: Bool = false,
         appearance: NSAppearance.Name = .aqua
@@ -496,7 +497,9 @@ struct PaneEditorViewTests {
         #expect(editor.panes.count == 1)
         #expect(editor.panes[0] === second)
         #expect(editor.activePane == 0)
-        #expect(editor.splitView.arrangedSubviews.count == 1)
+        // The pane fills the editor itself, and the split has gone.
+        #expect(editor.subviews.count == 1)
+        #expect(editor.subviews.first === second)
         #expect(second.textView.string == Self.longText)
         #expect(second.textView.selectedRange() == NSRange(location: 40, length: 6))
         #expect(Self.offset(of: second) > 1000)
@@ -530,7 +533,8 @@ struct PaneEditorViewTests {
         }
         #expect(editor.panes.count == 1)
         #expect(editor.panes[0] === first)
-        #expect(editor.splitView.arrangedSubviews.count == 1)
+        #expect(editor.subviews.count == 1)
+        #expect(editor.subviews.first === first)
         #expect(first.document.textStorage.layoutManagers.count == 1)
         first.textView.insertText("!", replacementRange: NSRange(location: 7, length: 0))
         #expect(first.textView.string == "Keep me!")
@@ -704,7 +708,7 @@ struct PaneEditorViewTests {
 
     @Test("Neither pane can be dragged away to nothing")
     func panesKeepAMinimumSize() {
-        for split in [EditorSplit.sideBySide, .stacked] {
+        for split in [TestArrangement.sideBySide, .stacked] {
             let (editor, window) = Self.makeEditor(text: "Some text", split: split)
             defer { window.close() }
             func length(of pane: PaneView) -> CGFloat {
@@ -749,7 +753,7 @@ struct PaneEditorViewTests {
         defer { window.close() }
 
         var reported: [Int] = []
-        editor.onActivePaneChange = { reported.append($0) }
+        editor.onActivePaneChange = { reported.append(editor.position(of: $0)) }
         #expect(editor.activePane == 0)
 
         window.makeFirstResponder(editor.panes[1].textView)
@@ -793,7 +797,7 @@ struct PaneEditorViewTests {
         defer { window.close() }
 
         var reported: [Int] = []
-        editor.onActivePaneChange = { reported.append($0) }
+        editor.onActivePaneChange = { reported.append(editor.position(of: $0)) }
 
         editor.focus()
         #expect(window.firstResponder === editor.panes[0].textView)
@@ -809,39 +813,6 @@ struct PaneEditorViewTests {
         #expect(window.firstResponder === editor.panes[1].textView)
         // The editor was told, so it has nothing to report back.
         #expect(reported.isEmpty)
-    }
-
-    @Test("Switching panes moves the insertion point to the other pane and back")
-    func switchingPanes() {
-        let (editor, window) = Self.makeEditor(text: "Some text", split: .sideBySide)
-        defer { window.close() }
-
-        var reported: [Int] = []
-        editor.onActivePaneChange = { reported.append($0) }
-
-        editor.focus()
-        #expect(window.firstResponder === editor.panes[0].textView)
-        editor.switchPane()
-        #expect(window.firstResponder === editor.panes[1].textView)
-        editor.switchPane()
-        #expect(window.firstResponder === editor.panes[0].textView)
-        #expect(reported == [1, 0])
-
-        // From anywhere else in the window, it goes to the pane that was not being worked in.
-        window.makeFirstResponder(nil)
-        editor.switchPane()
-        #expect(window.firstResponder === editor.panes[1].textView)
-        #expect(reported == [1, 0, 1])
-    }
-
-    @Test("With one pane, switching panes puts the insertion point in it")
-    func switchingPanesWithOnePane() {
-        let (editor, window) = Self.makeEditor(text: "Some text")
-        defer { window.close() }
-
-        window.makeFirstResponder(nil)
-        editor.switchPane()
-        #expect(window.firstResponder === editor.panes[0].textView)
     }
 
     @Test("Going back to one pane keeps the insertion point in the editor")
@@ -882,7 +853,7 @@ struct PaneEditorViewTests {
         defer { window.close() }
 
         var reported: [Int] = []
-        editor.onActivePaneChange = { reported.append($0) }
+        editor.onActivePaneChange = { reported.append(editor.position(of: $0)) }
         window.makeFirstResponder(editor.panes[1].textView)
         #expect(reported == [1])
 
