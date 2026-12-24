@@ -95,7 +95,7 @@ Applications folder.
 ### With Xcode
 
 Open `PaneNotes.xcodeproj` in Xcode 16 or later and press ⌘R. Both routes build the same
-sources in `PaneNotes/`. The Xcode project has not been built on a Mac with Xcode yet.
+sources in `PaneNotes/`.
 
 ## Sharing the app
 
@@ -175,6 +175,5 @@ TEAM_ID=XXXXXXXXXX Scripts/app-store.sh          # signed package in build/app-s
 TEAM_ID=XXXXXXXXXX Scripts/app-store.sh upload   # sends the build to App Store Connect
 ```
 
-The script needs Xcode signed in to an account in the Apple Developer Program. It has not
-been run yet. The text for the store page is in `AppStore/listing.md`, and the privacy policy
+The script needs Xcode signed in to an account in the Apple Developer Program. The text for the store page is in `AppStore/listing.md`, and the privacy policy
 is `PRIVACY.md`.
