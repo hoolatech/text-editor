@@ -8,7 +8,7 @@
 | Version | 1.0 (build 4) |
 | Primary category | Productivity |
 | Primary language | English (U.S.) |
-| Price | To be decided |
+| Price | Free |
 | Copyright | 2026 sagetrading.ai |
 | Privacy policy URL | https://github.com/hoolatech/text-editor/blob/main/PRIVACY.md |
 | Support URL | https://github.com/hoolatech/text-editor/issues |
@@ -16,15 +16,17 @@
 | Encryption | None (already declared in the app) |
 | Sign-in needed for review | No |
 
-Screenshots: at least one, 2880 x 1800 pixels. Still to be made.
+Screenshots: the three PNG files in `screenshots/`, 2880 x 1800 pixels, with sample notes.
+
+The name "PaneNotes" on its own is already taken in the App Store.
 
 ## English
 
-**Name:** PaneNotes
+**Name:** PaneNotes: Split-Pane Notes
 
-**Subtitle:** Plain notes in split panes
+**Subtitle:** Plain text, stays on your Mac
 
-**Keywords:** notes,text editor,plain text,split view,panes,side by side,offline,local,writing,notepad
+**Keywords:** text editor,plain text,split view,panes,side by side,offline,local,writing,notepad
 
 **Description:**
 
